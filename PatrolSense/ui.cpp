@@ -2,6 +2,8 @@
 #include "board.h"
 #include <Arduino.h>
 #include <TFT_eSPI.h>
+#include "icons.h"
+#include "settings.h"
 
 #define RGB(r, g, b) (uint16_t)(((r) & 0xF8) << 8 | ((g) & 0xFC) << 3 | (b) >> 3)
 static const uint16_t kBg = RGB(6, 16, 34), kPanel = RGB(20, 40, 68), kLine = RGB(40, 84, 120), kCyan = RGB(90, 210, 235), kText = RGB(240, 242, 245),
@@ -93,32 +95,38 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   static const char* kTitle[] = {"CLEAR", "FLOCK NEARBY", "SIGNAL DETECTED", "CLOSE PROXIMITY"};
   const uint16_t c = kColour[mode];
   if (modeNew) {
-    g.fillRect(0, 44, 240, 34, c);
-    big(g, signal ? "AXON SIGNAL" : kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
+    if (settings.hideClear && mode == M_CLEAR && !signal) {
+      g.fillRect(0, 44, 240, 34, kBg);                 // CLEAR banner hidden by setting
+    } else {
+      g.fillRect(0, 44, 240, 34, c);
+      big(g, signal ? "AXON SIGNAL" : kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
+    }
   }
   const bool any = mode != M_CLEAR;
   const ps::Track& t = mode == M_CAMERA ? s.camera : s.best;
 
   // Readouts in the four corners around the scope.
   char val[16];
-  if (full) {
-    text(g, "TREND", 4, 88, ML_DATUM, kDim, kBg, 1);
-    text(g, "SIGNAL", 236, 88, MR_DATUM, kDim, kBg, 1);
-    text(g, "TRACKED", 4, 198, ML_DATUM, kDim, kBg, 1);
-    text(g, "HEARD/S", 236, 198, MR_DATUM, kDim, kBg, 1);
+  if (!settings.hideReadouts) {
+    if (full) {
+      text(g, "TREND", 4, 88, ML_DATUM, kDim, kBg, 1);
+      text(g, "SIGNAL", 236, 88, MR_DATUM, kDim, kBg, 1);
+      text(g, "TRACKED", 4, 198, ML_DATUM, kDim, kBg, 1);
+      text(g, "HEARD/S", 236, 198, MR_DATUM, kDim, kBg, 1);
+    }
+    static const char* kTrend[] = {"--", "steady", "closing", "leaving"};
+    const ps::Trend tr = any ? ps::trendOf(t) : ps::Trend::Unknown;
+    g.setTextPadding(48);
+    text(g, kTrend[(int)tr], 4, 102, ML_DATUM, tr == ps::Trend::Closing ? kAmber : kText, kBg, 2);
+    snprintf(val, sizeof val, any ? "%d dBm" : "--", (int)t.rssi);
+    g.setTextPadding(52);
+    text(g, val, 237, 102, MR_DATUM, kText, kBg, 2);
+    g.setTextPadding(40);
+    snprintf(val, sizeof val, "%d", v.tracked);
+    text(g, val, 4, 213, ML_DATUM, kText, kBg, 2);
+    snprintf(val, sizeof val, "%d", v.heard);
+    text(g, val, 236, 213, MR_DATUM, kText, kBg, 2);
   }
-  static const char* kTrend[] = {"--", "steady", "closing", "leaving"};
-  const ps::Trend tr = any ? ps::trendOf(t) : ps::Trend::Unknown;
-  g.setTextPadding(48);
-  text(g, kTrend[(int)tr], 4, 102, ML_DATUM, tr == ps::Trend::Closing ? kAmber : kText, kBg, 2);
-  snprintf(val, sizeof val, any ? "%d dBm" : "--", (int)t.rssi);
-  g.setTextPadding(52);
-  text(g, val, 237, 102, MR_DATUM, kText, kBg, 2);
-  g.setTextPadding(40);
-  snprintf(val, sizeof val, "%d", v.tracked);
-  text(g, val, 4, 213, ML_DATUM, kText, kBg, 2);
-  snprintf(val, sizeof val, "%d", v.heard);
-  text(g, val, 236, 213, MR_DATUM, kText, kBg, 2);
 
   // What it is, and how sure the match is.
   char name[32];
@@ -165,66 +173,89 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   oldMode = mode;
 }
 
-// The scope is drawn off-screen in 16 colours, then copied over in one go so it never flickers.
-static const int kScope = 138, kMid = 69, kR = 66, kScopeX = 51, kScopeY = 84;
+// The scope is drawn off-screen in full colour, then copied over in one go so it never flickers.
+static int scD = 138, scMid = 69, scR = 64, scX = 51, scY = 84;   // size/pos vary with the hide settings
 extern TFT_eSPI tft;
 static TFT_eSprite scope(&tft);
-enum Ink { INK_BG, INK_FACE, INK_GRID, INK_S1, INK_S2, INK_S3, INK_SWEEP, INK_YOU,
-           INK_AMBER, INK_AMBER_DIM, INK_RED, INK_RED_DIM, INK_VIOLET, INK_VIOLET_DIM, INK_GREY, INK_GREY_DIM };
-static const uint16_t kInk[16] = {
-  kBg, RGB(4, 24, 46), RGB(34, 92, 126), RGB(6, 38, 66), RGB(10, 58, 90), RGB(16, 84, 118), kCyan, kText,
-  kAmber, RGB(140, 92, 0), RGB(255, 60, 66), RGB(150, 24, 30), RGB(206, 140, 255), RGB(112, 70, 150),
-  RGB(170, 178, 190), RGB(92, 98, 108)};
+// Tactical-green theme.
+static const uint16_t SC_FACE = RGB(3, 25, 13), SC_GDIM = RGB(13, 107, 51), SC_GRID = RGB(26, 156, 73),
+                      SC_RING = RGB(31, 191, 90), SC_SWEEP = RGB(77, 255, 136),
+                      SC_TR1 = RGB(6, 45, 22), SC_TR2 = RGB(10, 70, 33), SC_TR3 = RGB(16, 100, 47),
+                      SC_YOU = RGB(214, 255, 228), SC_DOT = RGB(88, 192, 138), SC_CLOSE = RGB(255, 59, 48);
 
-void uiScopeBegin() {
-  scope.setColorDepth(4);
-  if (scope.createSprite(kScope, kScope)) scope.createPalette(kInk, 16);
+static void scopeLayout() {
+  const bool tall = settings.hideClear, wide = settings.hideReadouts;
+  int d, x, y;
+  if (tall && wide) { d = 176; x = 32; y = 50; }   // banner + readouts hidden: biggest
+  else if (tall)    { d = 150; x = 45; y = 52; }   // banner hidden: taller, moved up
+  else if (wide)    { d = 146; x = 47; y = 82; }   // readouts hidden: a little wider
+  else              { d = 138; x = 51; y = 84; }   // default
+  scX = x; scY = y; scMid = d / 2; scR = d / 2 - 4;
+  if (d != scD || !scope.created()) {
+    scD = d;
+    if (scope.created()) scope.deleteSprite();
+    scope.setColorDepth(16);
+    scope.setAttribute(PSRAM_ENABLE, false);   // keep the scope in internal RAM; this board's PSRAM can glitch
+    scope.createSprite(d, d);
+  }
 }
+
+void uiScopeBegin() { scopeLayout(); }
 
 static void polar(int deg, float r, int& x, int& y) {     // 0 is up, clockwise
   float a = deg * DEG_TO_RAD;
-  x = kMid + lroundf(sinf(a) * r);
-  y = kMid - lroundf(cosf(a) * r);
+  x = scMid + lroundf(sinf(a) * r);
+  y = scMid - lroundf(cosf(a) * r);
+}
+
+static void blitIcon(TFT_eSprite& s, int cx, int cy, const Icon& ic) {
+  for (int j = 0; j < ic.h; j++)
+    for (int i = 0; i < ic.w; i++) {
+      const uint16_t c = ic.data[j * ic.w + i];
+      if (c != ICON_KEY) s.drawPixel(cx - ic.w / 2 + i, cy - ic.h / 2 + j, c);
+    }
 }
 
 void uiScope(TFT_eSPI& g, const Blips& b, uint32_t now) {
+  scopeLayout();
   if (!scope.created()) return;
   const int sweep = now % 3000 * 360 / 3000;              // one turn every three seconds
   int x, y, x2, y2;
-  scope.fillSprite(INK_BG);
-  scope.fillCircle(kMid, kMid, kR, INK_FACE);
-  static const uint8_t kTrail[] = {INK_S1, INK_S2, INK_S3};
+  scope.fillSprite(kBg);                                  // match the screen so the square corners blend in
+  scope.fillCircle(scMid, scMid, scR, SC_FACE);
+  static const uint16_t kTrail[] = {SC_TR1, SC_TR2, SC_TR3};
   for (int i = 0; i < 3; i++)                             // fading trail, faintest first
     for (int d = 0; d < 16; d += 8) {
       int from = sweep - 48 + i * 16 + d;
-      polar(from, kR - 1, x, y);
-      polar(from + 8, kR - 1, x2, y2);
-      scope.fillTriangle(kMid, kMid, x, y, x2, y2, kTrail[i]);
+      polar(from, scR - 1, x, y);
+      polar(from + 8, scR - 1, x2, y2);
+      scope.fillTriangle(scMid, scMid, x, y, x2, y2, kTrail[i]);
     }
-  for (int r : {22, 44, kR}) scope.drawCircle(kMid, kMid, r, INK_GRID);
-  scope.drawFastHLine(kMid - kR, kMid, 2 * kR + 1, INK_GRID);
-  scope.drawFastVLine(kMid, kMid - kR, 2 * kR + 1, INK_GRID);
-  polar(sweep, kR - 1, x, y);
-  scope.drawLine(kMid, kMid, x, y, INK_SWEEP);
+  scope.drawCircle(scMid, scMid, scR / 3, SC_GDIM);
+  scope.drawCircle(scMid, scMid, scR * 2 / 3, SC_GRID);
+  scope.drawCircle(scMid, scMid, scR, SC_RING);
+  scope.drawFastHLine(scMid - scR, scMid, 2 * scR + 1, SC_GDIM);
+  scope.drawFastVLine(scMid, scMid - scR, 2 * scR + 1, SC_GDIM);
+  polar(sweep, scR - 1, x, y);
+  scope.drawLine(scMid, scMid, x, y, SC_SWEEP);
 
-  static const uint8_t kPaint[] = {INK_GREY, INK_AMBER, INK_RED, INK_VIOLET};   // by BlipKind; +1 is dim
-  for (int pass = 0; pass < 2; pass++)                    // weak ones first, so alerts sit on top
+  for (int pass = 0; pass < 2; pass++)                    // dots first, so icons sit on top
     for (int i = 0; i < b.count; i++) {
       const ps::Blip& p = b.at[i];
-      const bool weak = p.kind == ps::BlipKind::Weak;
-      if (weak == (pass == 1)) continue;
-      polar(p.angle, 10 + (100 - p.level) * (kR - 18) / 100.0f, x, y);
-      const bool fresh = (sweep - p.angle + 360) % 360 < 200;   // brightens as the sweep passes
-      const uint8_t ink = kPaint[(int)p.kind] + (fresh ? 0 : 1);
-      if (p.kind == ps::BlipKind::Camera) scope.fillRect(x - 4, y - 4, 9, 9, ink);  // cameras are square
-      else scope.fillCircle(x, y, weak ? 2 : 5, ink);
-      if (p.kind == ps::BlipKind::Close) scope.drawCircle(x, y, 8, ink);
+      const bool dot = p.icon == ps::BlipIcon::Dot;
+      if (dot == (pass == 1)) continue;
+      polar(p.angle, 10 + (100 - p.level) * (scR - 20) / 100.0f, x, y);
+      if (dot) { scope.fillCircle(x, y, 2, SC_DOT); continue; }
+      if (p.kind == ps::BlipKind::Close) scope.drawCircle(x, y, 11, SC_CLOSE);
+      const Icon& ic = p.icon == ps::BlipIcon::Car ? kIcon_CAR
+                       : p.icon == ps::BlipIcon::Camera ? kIcon_CAM : kIcon_COP;
+      blitIcon(scope, x, y, ic);
     }
-  scope.fillCircle(kMid, kMid, 3, INK_YOU);
+  scope.fillTriangle(scMid, scMid - 6, scMid + 5, scMid + 5, scMid - 5, scMid + 5, SC_YOU);
 #ifdef PS_EMULATOR
-  for (int j = 0; j < kScope; j++) for (int i = 0; i < kScope; i++) g.drawPixel(kScopeX + i, kScopeY + j, scope.readPixel(i, j));
+  for (int j = 0; j < scD; j++) for (int i = 0; i < scD; i++) g.drawPixel(scX + i, scY + j, scope.readPixel(i, j));
 #else
-  scope.pushSprite(kScopeX, kScopeY);
+  scope.pushSprite(scX, scY);
 #endif
 }
 
@@ -235,7 +266,7 @@ void uiList(TFT_eSPI& g, const ps::Track* t, int count, int selected, bool full)
     g.fillScreen(kBg);
     text(g, "PatrolSense", 8, 11, ML_DATUM, kText, kBg, 2);
     tabs(g, TAB_LIST);
-    text(g, "OK or tap: ignore a device", 120, 306, MC_DATUM, kDim, kBg, 2);
+    text(g, "Tap a device to ignore it", 120, 306, MC_DATUM, kDim, kBg, 2);
   }
   for (int i = 0; i < kListRows; i++) {
     const int y = 48 + i * 27;

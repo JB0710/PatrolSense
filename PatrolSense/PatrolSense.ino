@@ -13,7 +13,7 @@
 #include "battery.h"
 #include "ui.h"
 
-#define PS_VERSION "1.4.0"
+#define PS_VERSION "1.5.0"
 
 TFT_eSPI tft;
 static ps::Detector detector;
@@ -27,7 +27,7 @@ static int selected;
 static ps::Track listed[kListRows];
 static int listCount;
 
-enum Item { I_REGION, I_SENS, I_CLOSE, I_ROUTER, I_FLOCK, I_VOLUME, I_BRIGHT, I_LIGHTS, I_LOG, I_IGNORES, I_DEMO, I_KANSAS, I_COUNT };
+enum Item { I_REGION, I_SENS, I_CLOSE, I_ROUTER, I_FLOCK, I_VOLUME, I_BRIGHT, I_LIGHTS, I_CLEARBANNER, I_READOUTS, I_LOG, I_IGNORES, I_DEMO, I_KANSAS, I_COUNT };
 
 static void setBacklight() {
   static const uint8_t duty[] = {12, 90, 255};
@@ -41,7 +41,7 @@ static void drawMenu(TFT_eSPI& g, bool full) {
   static const char* lights[] = {"Off", "Red/blue", "Amber/red"};
   static const char* bright[] = {"Night", "Medium", "Full"};
   Row r[I_COUNT] = {{"Region", ""}, {"Sensitivity", ""}, {"Close range", ""}, {"Router alerts", ""}, {"Flock cameras", ""}, {"Volume", ""},
-                    {"Brightness", ""}, {"LED bar", ""}, {"Log to SD card", ""}, {"Clear ignored", ""}, {"Demo", ""}, {"Kansas agencies", ">"}};
+                    {"Brightness", ""}, {"LED bar", ""}, {"Clear banner", ""}, {"Readouts", ""}, {"Log to SD card", ""}, {"Clear ignored", ""}, {"Demo", ""}, {"Kansas agencies", ">"}};
 #define SET(i, s) strlcpy(r[i].value, s, sizeof r[i].value)
   SET(I_REGION, detector.cfg.region == ps::Region::Kansas ? "Kansas" : "All US");
   SET(I_SENS, sens[detector.cfg.sensitivity]);
@@ -51,6 +51,8 @@ static void drawMenu(TFT_eSPI& g, bool full) {
   SET(I_VOLUME, PIN_BUZZER < 0 ? "no buzzer" : vol[settings.volume]);
   SET(I_BRIGHT, bright[settings.brightness]);
   SET(I_LIGHTS, PIXEL_COUNT == 0 ? "no LEDs" : lights[settings.lights]);
+  SET(I_CLEARBANNER, settings.hideClear ? "Hidden" : "Shown");
+  SET(I_READOUTS, settings.hideReadouts ? "Hidden" : "Shown");
   SET(I_LOG, !PS_HAS_SD ? "v2 only" : logging ? "On" : settings.logSd ? "no card" : "Off");
   snprintf(r[I_IGNORES].value, sizeof r[0].value, "%u", detector.ignoreCount);
   SET(I_DEMO, demo ? "On" : "Off");
@@ -75,6 +77,8 @@ static void activate(int item, uint32_t now) {
     case I_VOLUME: settings.volume = (settings.volume + 1) % 3; alertsChirp(now); break;
     case I_BRIGHT: settings.brightness = (settings.brightness + 1) % 3; setBacklight(); break;
     case I_LIGHTS: settings.lights = (settings.lights + 1) % 3; break;
+    case I_CLEARBANNER: settings.hideClear = !settings.hideClear; redraw = true; break;
+    case I_READOUTS: settings.hideReadouts = !settings.hideReadouts; redraw = true; break;
     case I_LOG:
       settings.logSd = PS_HAS_SD && !logging;
       if (settings.logSd) logging = logBegin(); else { logStop(); logging = false; }
@@ -123,7 +127,7 @@ static void handleInput(uint32_t now) {
     else if (b == 1) ignoreCurrent();
   } else if (screen == Screen::List) {
     if (tap) ignoreListed(uiListRowAt(y));
-    else if (k == Key::Select) ignoreListed(selected);
+    else if (k == Key::Select) { muted = !muted; redraw = true; }   // center = mute on the list too
     else {
       selected += k == Key::Down ? 1 : -1;
       selected = constrain(selected, 0, max(0, listCount - 1));
@@ -192,6 +196,8 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
+  bool sigFirst = false;
+  static bool sigPrev = false;
   radioLoop(now);
   Sighting s;
   for (int i = 0; i < 48 && radioNext(s); i++)
@@ -204,6 +210,8 @@ void loop() {
   if (redraw || now - frame >= 100) {
     frame = now;
     status = detector.evaluate(now);
+    { bool sn = status.hasBest && status.best.signal; sigFirst = sn && !sigPrev; sigPrev = sn; }
+    if (sigFirst) { logFlush_(); delay(4); }   // settle the first Axon-Signal frame (prevents the USB-console crash)
     if (status.state != last) {
       static const char* names[] = {"clear", "detected", "close"};
       logf_("%lu %s %s %d dBm\n", (unsigned long)now, names[(int)status.state],

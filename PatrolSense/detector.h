@@ -73,10 +73,12 @@ Trend trendOf(const Track& t);
 void distanceBand(float rssi, int& nearFt, int& farFt);
 
 enum class BlipKind : uint8_t { Weak, Police, Close, Camera };
+enum class BlipIcon : uint8_t { Dot, Camera, Car, Officer };
 struct Blip {
   uint16_t angle;                   // 0-359, fixed per device. NOT a bearing.
   uint8_t level;                    // 0-100 signal strength
   BlipKind kind;
+  BlipIcon icon;
 };
 
 class Detector {

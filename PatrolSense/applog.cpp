@@ -29,3 +29,10 @@ void logf_(const char* fmt, ...) {
   USBSerial.print(line);
 #endif
 }
+
+void logFlush_() {
+  Serial.flush();
+#if defined(BOARD_DIV_V2) && !defined(PS_EMULATOR)
+  USBSerial.flush();
+#endif
+}

@@ -8,6 +8,13 @@ It can also flag Flock license plate cameras. A [portable Windows version](#wind
 
 ![The Radar tab when clear, near a Flock camera, with a signal, up close and with Axon Signal, and the List tab](docs/screens.png)
 
+## New in 1.5.0
+
+- Tactical-green radar with icon blips: a police car for an Axon Signal, an officer for a body camera, a camera for Flock. Weak or distant contacts stay as small dots.
+- Settings to hide the status banner and the corner readouts (Trend/Signal/Tracked/Heard); hiding them enlarges the scope.
+- The centre button mutes alerts from the Radar and List screens.
+- Ships tuned to detect as much as possible: High sensitivity and vehicle-router alerts are on by default, with added Sierra Wireless and Peplink/Pepwave router prefixes. Expect more false alarms; dial sensitivity or router alerts back in Setup if it gets chatty.
+
 ## Install
 
 1. Open **<https://jb0710.github.io/PatrolSense/>** in Chrome or Edge on a computer. Offline, download `docs/index.html` and open that instead.

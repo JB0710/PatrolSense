@@ -3,3 +3,4 @@
 #pragma once
 void logInit();
 void logf_(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+void logFlush_();

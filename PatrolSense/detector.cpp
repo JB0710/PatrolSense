@@ -19,8 +19,15 @@ const Oui kOui[] = {
   {{0x4C,0xCC,0x34}, Vendor::Motorola, 40},    {{0x00,0x04,0x7D}, Vendor::Motorola, 40},
   {{0x00,0x1F,0x92}, Vendor::Motorola, 40},    {{0x00,0x18,0x85}, Vendor::Motorola, 40},
   {{0x10,0x74,0x6F}, Vendor::Motorola, 40},    {{0xB8,0xE2,0x8C}, Vendor::Motorola, 40},
-  // Cradlepoint routers: patrol cars, but also buses and shops.
+  // In-vehicle routers (Cradlepoint, Sierra Wireless, Peplink/Pepwave): common in patrol
+  // cars, but also buses, RVs and shops, so they stay weak and need Router alerts on.
   {{0x00,0x30,0x44}, Vendor::Router, 35},      {{0x00,0xE0,0x1C}, Vendor::Router, 35},
+  {{0x00,0xA0,0xD5}, Vendor::Router, 35},      {{0x28,0xA3,0x31}, Vendor::Router, 35},
+  {{0x50,0x13,0x9D}, Vendor::Router, 35},      {{0x64,0xCE,0x6E}, Vendor::Router, 35},
+  {{0x84,0xDB,0x2F}, Vendor::Router, 35},      {{0xCC,0x93,0x4A}, Vendor::Router, 35},
+  {{0x00,0x11,0x6E}, Vendor::Router, 35},      {{0x10,0x56,0xCA}, Vendor::Router, 35},
+  {{0xD4,0x13,0xF8}, Vendor::Router, 35},      {{0x6C,0xA3,0xD3}, Vendor::Router, 35},
+  {{0xA8,0xC0,0xEA}, Vendor::Router, 35},
   // Flock's own block. The Lite-On and Silicon Labs blocks its parts also use are
   // left out because laptops and smart plugs share them.
   {{0xB4,0x1E,0x52}, Vendor::Flock, 75},
@@ -250,6 +257,9 @@ int Detector::blips(Blip* out, int max, uint32_t now) const {
     out[n].level = levelFor(t.rssi);
     out[n].kind = !alerts(t) ? BlipKind::Weak : cam ? BlipKind::Camera
                   : t.rssi >= closeRssi(cfg) ? BlipKind::Close : BlipKind::Police;
+    const bool sig = signalActive(t, now);
+    out[n].icon = out[n].kind == BlipKind::Weak ? BlipIcon::Dot
+                  : sig ? BlipIcon::Car : cam ? BlipIcon::Camera : BlipIcon::Officer;
     n++;
   }
   return n;
