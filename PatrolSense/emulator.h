@@ -18,12 +18,15 @@ static void emulatorRun() {
   auto shot = [&](const char* name, View& v, uint32_t t, bool full) {
     v.status = detector.evaluate(t);
     bl.count = detector.blips(bl.at, ps::Detector::kTracks, t);
+    static ps::Track all[ps::Detector::kTracks];
+    v.tracked = detector.list(all, ps::Detector::kTracks, t);
+    v.conf = v.status.hasBest ? ps::adjustedConf(v.status.best.match, detector.cfg) : v.status.hasCamera ? v.status.camera.match.conf : 0;
     uiMain(s, v, full);
     uiScope(s, bl, t);
     dump(s, name);
   };
   static const uint8_t mac[6] = {0x00, 0x25, 0xDF, 1, 2, 3}, router[6] = {0x00, 0x30, 0x44, 1, 2, 3}, cam[6] = {0xB4, 0x1E, 0x52, 1, 2, 3};
-  View v = {ps::Status(), detector.cfg.region, false, false, false, false, false, Battery()};
+  View v = {ps::Status(), detector.cfg.region, false, false, false, false, false, Battery(), 47, 0, 0};
   auto batt = [&](uint8_t p, bool c) { v.battery.source = BatterySource::Chip; v.battery.percent = p; v.battery.charging = c; };
   shot("clear", v, 400, true);
   detector.observe(cam, ps::matchMac(cam), -66, 1000);
@@ -42,6 +45,10 @@ static void emulatorRun() {
   v.noCard = false;
   v.logging = true;
   batt(50, true);
+  listCount = detector.list(listed, kListRows, 2800);
+  for (int i = 0; i < listCount; i++) listed[i].match.conf = ps::adjustedConf(listed[i].match, detector.cfg);
+  uiList(s, listed, listCount, 1, true); dump(s, "list");
+  uiMain(s, v, true);
   shot("clear_again", v, 60000, false);
   selected = 1; drawMenu(s, true); dump(s, "menu");
   uiKansas(s); dump(s, "kansas");

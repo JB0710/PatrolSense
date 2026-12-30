@@ -6,7 +6,7 @@ It can also flag Flock license plate cameras.
 
 **Clear means nothing was heard. It does not mean no police are nearby.** A car whose equipment is off, or uses signals this board can't hear, won't show. It is not a radar or laser detector.
 
-![Main screen: clear, Flock nearby, signal detected, close proximity](docs/screens.png)
+![The Radar tab when clear, near a Flock camera, with a signal and up close, and the List tab](docs/screens.png)
 
 ## Install
 
@@ -26,15 +26,17 @@ It picks the v1 or v2 firmware by itself. If the board doesn't answer, hold BOOT
 
 **The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, and small grey dots are weak matches.
 
-Keep the LEDs out of view from outside the car. Red and blue flashing lights can be mistaken for police lights and may be illegal if other drivers can see them. **LED bar** in the menu switches to amber and red, or off.
+Keep the LEDs out of view from outside the car. Red and blue flashing lights can be mistaken for police lights and may be illegal if other drivers can see them. **LED bar** in Setup switches to amber and red, or off.
 
-| Button | Main screen | Menu |
-|---|---|---|
-| Select | Mute until the signal clears | Change the setting |
-| Left | Ignore this device from now on | Back |
-| Right, Up, Down | Open the menu | Up and Down move |
+**The readouts.** Trend compares the last few seconds with the ones before. Match is how sure the identification is, not how close it is. The distance bar is a wide guess from signal strength alone, so treat it as near, middling or far.
 
-The touch buttons do the same. Turn on **Demo** in the menu to see a full approach without a real signal.
+| Button | Radar | List | Setup |
+|---|---|---|---|
+| Left, Right | Change tab | Change tab | Change tab |
+| Center | Mute until the signal clears | Ignore the chosen device from now on | Change the setting |
+| Up, Down | | Choose a device | Choose a setting |
+
+Everything also works by touch, including the MUTE and IGNORE buttons on the Radar tab. **Clear ignored** in Setup undoes every ignore. Turn on **Demo** in Setup to see a full approach without a real signal.
 
 v1 boards have no buzzer or LEDs, and logging is v2 only.
 

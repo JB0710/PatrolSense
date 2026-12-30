@@ -1,4 +1,5 @@
 #include "detector.h"
+#include <math.h>
 #include <string.h>
 
 namespace ps {
@@ -211,9 +212,10 @@ void Detector::observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t 
   if (!slot->used) {
     slot->used = true;
     memcpy(slot->mac, mac, 6);
-    slot->rssi = rssi;
+    slot->rssi = slot->slow = rssi;
   } else {
     slot->rssi += 0.35f * (rssi - slot->rssi);
+    slot->slow += 0.08f * (rssi - slot->slow);
   }
   if (m.conf >= slot->match.conf) slot->match = m;
   if (slot->hits < 0xFFFF) slot->hits++;
@@ -242,6 +244,31 @@ int Detector::blips(Blip* out, int max, uint32_t now) const {
     n++;
   }
   return n;
+}
+
+int Detector::list(Track* out, int max, uint32_t now) const {
+  int n = 0;
+  for (const Track& t : tracks_) {
+    if (!t.used || now - t.lastSeen > kHoldMs || isIgnored(t.mac)) continue;
+    if (isCamera(t.match.vendor) && !cfg.flockAlerts) continue;
+    int i = n < max ? n : max;
+    for (; i > 0 && out[i - 1].rssi < t.rssi; i--) if (i < max) out[i] = out[i - 1];
+    if (i < max) { out[i] = t; if (n < max) n++; }
+  }
+  return n;
+}
+
+Trend trendOf(const Track& t) {
+  if (t.hits < 5) return Trend::Unknown;
+  const float gap = t.rssi - t.slow;
+  return gap > 2.5f ? Trend::Closing : gap < -2.5f ? Trend::Leaving : Trend::Steady;
+}
+
+void distanceBand(float rssi, int& nearFt, int& farFt) {
+  // Near: a weak transmitter with a lot in the way. Far: a strong one in the open.
+  float a = 3.28f * powf(10, (-59 - rssi) / 30), b = 3.28f * powf(10, (-50 - rssi) / 20);
+  nearFt = a < 5 ? 5 : a > 900 ? 900 : (int)a;
+  farFt = b < 10 ? 10 : b > 1000 ? 1000 : (int)b;
 }
 
 Status Detector::evaluate(uint32_t now) {

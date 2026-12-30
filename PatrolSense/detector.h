@@ -41,6 +41,7 @@ struct Track {
   uint8_t mac[6] = {0};
   Match match;
   float rssi = -100;
+  float slow = -100;                // lags behind rssi, so the gap shows the trend
   uint16_t hits = 0;
   uint32_t lastSeen = 0;
 };
@@ -55,6 +56,11 @@ struct Status {
   Track camera;
   uint8_t cameraLevel = 0;
 };
+
+enum class Trend : uint8_t { Unknown, Steady, Closing, Leaving };
+Trend trendOf(const Track& t);
+// A wide band in feet. Signal strength alone can't give a real distance.
+void distanceBand(float rssi, int& nearFt, int& farFt);
 
 enum class BlipKind : uint8_t { Weak, Police, Close, Camera };
 struct Blip {
@@ -71,6 +77,7 @@ class Detector {
   void observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t now);
   Status evaluate(uint32_t now);
   int blips(Blip* out, int max, uint32_t now) const;
+  int list(Track* out, int max, uint32_t now) const;    // strongest first
   bool ignore(const uint8_t mac[6]);
   bool isIgnored(const uint8_t mac[6]) const;
   void clearIgnores() { ignoreCount = 0; }

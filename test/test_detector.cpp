@@ -50,4 +50,8 @@ int main(){
   { uint8_t p=9; CHECK(batteryFromGauge(0x0F,p)&&p==100); CHECK(batteryFromGauge(0xE0,p)&&p==25); CHECK(batteryFromGauge(0xF0,p)&&p==0); CHECK(!batteryFromGauge(0x50,p));
     CHECK(!batteryFromMillivolts(1300,p)); CHECK(!batteryFromMillivolts(0,p)); CHECK(!batteryFromMillivolts(5000,p)); CHECK(batteryFromMillivolts(3790,p)&&p==50); CHECK(batteryFromMillivolts(4250,p)&&p==100); CHECK(batteryFromMillivolts(3000,p)&&p==0);
     int last=0; for(int v=2800;v<=4400;v+=5){CHECK(batteryFromMillivolts(v,p)&&p>=last&&p<=100); last=p;} }
+  { Detector d; Match m=matchMac(ax); Track o[3]; for(int i=0;i<12;i++) d.observe(ax,m,-90+3*i,100+i); CHECK(d.list(o,3,120)==1&&trendOf(o[0])==Trend::Closing);
+    for(int i=0;i<12;i++) d.observe(ax,m,-57-3*i,200+i); d.list(o,3,220); CHECK(trendOf(o[0])==Trend::Leaving); for(int i=0;i<90;i++) d.observe(ax,m,-80,300+i); d.list(o,3,400); CHECK(trendOf(o[0])==Trend::Steady);
+    for(int i=0;i<6;i++){uint8_t a[6]={0,0x25,0xDF,9,9,(uint8_t)i}; d.observe(a,m,-60-(i*7)%11,400);} CHECK(d.list(o,3,401)==3&&o[0].rssi>=o[1].rssi&&o[1].rssi>=o[2].rssi&&o[0].rssi==-60); CHECK(d.list(o,3,90000)==0);
+    int a,b,pa=0,pb=0; for(int r=-30;r>=-110;r--){distanceBand(r,a,b); CHECK(a<b&&a>=pa&&b>=pb&&a>=5&&b<=1000); pa=a;pb=b;} }
   printf("%d checks, %d failed\n",n,fails); return fails!=0; }

@@ -13,7 +13,7 @@
 #include "battery.h"
 #include "ui.h"
 
-#define PS_VERSION "1.2.2"
+#define PS_VERSION "1.3.0"
 
 TFT_eSPI tft;
 static ps::Detector detector;
@@ -21,9 +21,11 @@ static ps::Status status;
 static bool muted, demo, logging, redraw = true;
 static uint32_t demoStart;
 
-enum class Screen : uint8_t { Main, Menu, Kansas };
+enum class Screen : uint8_t { Main, List, Menu, Kansas };
 static Screen screen = Screen::Main;
 static int selected;
+static ps::Track listed[kListRows];
+static int listCount;
 
 enum Item { I_REGION, I_SENS, I_CLOSE, I_ROUTER, I_FLOCK, I_VOLUME, I_BRIGHT, I_LIGHTS, I_LOG, I_IGNORES, I_DEMO, I_KANSAS, I_COUNT };
 
@@ -91,24 +93,46 @@ static void activate(int item, uint32_t now) {
   drawMenu(tft, false);
 }
 
+static void openTab(int tab) {
+  static const Screen kTabs[] = {Screen::Main, Screen::List, Screen::Menu};
+  selected = 0;
+  go(kTabs[(tab + TAB_COUNT) % TAB_COUNT]);
+}
+
+static void ignoreListed(int i) {
+  if (demo || i < 0 || i >= listCount) return;
+  if (detector.ignore(listed[i].mac)) settingsSave(detector);
+  redraw = true;
+}
+
 static void handleInput(uint32_t now) {
   Key k = inputKey(now);
   int x = 0, y = 0;
   bool tap = inputTap(now, x, y);
   if (k == Key::None && !tap) return;
   if (screen == Screen::Kansas) { go(Screen::Menu); return; }
+
+  const int tab = screen == Screen::Main ? TAB_RADAR : screen == Screen::List ? TAB_LIST : TAB_SETUP;
+  if (tap && uiTabAt(x, y) >= 0) { openTab(uiTabAt(x, y)); return; }
+  if (k == Key::Left) { openTab(tab - 1); return; }
+  if (k == Key::Right) { openTab(tab + 1); return; }
+
   if (screen == Screen::Main) {
     int b = tap ? uiFooterAt(x, y) : -1;
     if (k == Key::Select || b == 0) muted = !muted;
-    else if (k == Key::Left || b == 1) ignoreCurrent();
-    else if (k == Key::Right || k == Key::Up || k == Key::Down || b == 2) { selected = 0; go(Screen::Menu); }
-    return;
-  }
-  if (tap) {
+    else if (b == 1) ignoreCurrent();
+  } else if (screen == Screen::List) {
+    if (tap) ignoreListed(uiListRowAt(y));
+    else if (k == Key::Select) ignoreListed(selected);
+    else {
+      selected += k == Key::Down ? 1 : -1;
+      selected = constrain(selected, 0, max(0, listCount - 1));
+      redraw = true;
+    }
+  } else if (tap) {
     int row = uiMenuRowAt(y, I_COUNT);
     if (row >= 0) { selected = row; activate(row, now); }
-  } else if (k == Key::Left) go(Screen::Main);
-  else if (k == Key::Up) { selected = (selected + I_COUNT) % (I_COUNT + 1); drawMenu(tft, false); }
+  } else if (k == Key::Up) { selected = (selected + I_COUNT) % (I_COUNT + 1); drawMenu(tft, false); }
   else if (k == Key::Down) { selected = (selected + 1) % (I_COUNT + 1); drawMenu(tft, false); }
   else activate(selected, now);
 }
@@ -193,8 +217,27 @@ void loop() {
     bool full = redraw;
     redraw = false;
     if (screen == Screen::Main) {
-      View v = {status, detector.cfg.region, muted, settings.volume == 0 || PIN_BUZZER < 0, demo, logging, settings.logSd && !logging, battery()};
+      static ps::Track all[ps::Detector::kTracks];
+      static uint32_t heardAt, heardBefore;
+      static int heard;
+      if (now - heardAt >= 1000) {
+        const uint32_t p = radioPackets();
+        heard = heardAt ? (p - heardBefore) * 1000 / (now - heardAt) : 0;
+        heardBefore = p;
+        heardAt = now;
+      }
+      View v = {status, detector.cfg.region, muted, settings.volume == 0 || PIN_BUZZER < 0, demo, logging, settings.logSd && !logging, battery(), heard, detector.list(all, ps::Detector::kTracks, now),
+                status.hasBest ? ps::adjustedConf(status.best.match, detector.cfg) : status.hasCamera ? status.camera.match.conf : (uint8_t)0};
       uiMain(tft, v, full);
+    } else if (screen == Screen::List) {
+      static uint32_t listAt;
+      if (full || now - listAt >= 1000) {
+        listAt = now;
+        listCount = detector.list(listed, kListRows, now);
+        for (int i = 0; i < listCount; i++) listed[i].match.conf = ps::adjustedConf(listed[i].match, detector.cfg);
+        if (selected >= listCount) selected = max(0, listCount - 1);
+        uiList(tft, listed, listCount, selected, full);
+      }
     } else if (full) {
       if (screen == Screen::Menu) drawMenu(tft, true); else uiKansas(tft);
     }
