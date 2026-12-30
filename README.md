@@ -2,11 +2,16 @@
 
 An in-car alert that listens for Bluetooth and Wi-Fi from police body cameras and in-car video. It only listens and never transmits.
 
-It can also flag Flock license plate cameras. A [portable Windows version](#windows-version) does the same on a tablet or laptop, and listens for sirens too.
+It can also flag Flock license plate cameras and drones that broadcast Remote ID. A [portable Windows version](#windows-version) and an [Android app](#android-version) do the same police-equipment and siren detection on a tablet, laptop or phone.
 
 **Clear means nothing was heard. It does not mean no police are nearby.** A car whose equipment is off, or uses signals this board can't hear, won't show. It is not a radar or laser detector.
 
 ![The Radar tab when clear, near a Flock camera, with a signal, up close and with Axon Signal, and the List tab](docs/screens.png)
+
+## New in 1.6.0
+
+- **Drone detection (ESP32).** Decodes drone Remote ID (ASTM F3411) over both Bluetooth and Wi-Fi — the identification beacon that nearly all current drones are required to broadcast. A drone shows as its own icon on the scope with a distinct alert, and the readout names it. Older or deliberately non-compliant drones that don't broadcast won't show. Wi-Fi Remote ID (DJI and similar) is read in the board's existing passive Wi-Fi scan; the Windows and Android apps are unchanged here.
+- The alert banner now stays on top of the radar scope instead of being clipped when the scope is enlarged, and the red proximity ring around close icons has been removed.
 
 ## New in 1.5.0
 
@@ -32,7 +37,7 @@ It picks the v1 or v2 firmware by itself. If the board doesn't answer, hold BOOT
 | Close proximity | Red | Red and blue at their brightest | Rapid beeps |
 | Axon Signal | Amber, or red when close | Same as above | Same as above |
 
-**The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, and small grey dots are weak matches.
+**The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, a drone icon marks a Remote ID broadcast, and small grey dots are weak matches.
 
 **Axon Signal** means a Bluetooth message that tells nearby Axon cameras to start recording. A patrol car can send it for 30 seconds when its light bar comes on, but other triggers send it too, so it is a hint that lights may be on, not proof. Axon rates its range at 30 feet or so. The match comes from published descriptions of the message (service data `FE6C`, 24 bytes) and **has not been checked against a real patrol car**. A device that sends it for more than 40 seconds is treated as ordinary Axon equipment.
 
@@ -114,6 +119,8 @@ advertise test signals and never jam or connect to anything. See the folder's RE
 `pio run -e div_v2` or `pio run -e div_v1`. The firmware in this repository was built from the same sources and settings with a separate script, so the PlatformIO setup itself is untested. Detection tests: `g++ -std=c++11 test/test_detector.cpp PatrolSense/detector.cpp PatrolSense/battery_math.cpp -o t && ./t`
 
 Windows: with the .NET 10 SDK, run `dotnet publish -c Release` in `windows`. `PatrolSense.exe --test out.txt` runs its checks.
+
+Android: with the .NET 10 SDK and the `android` workload, run `dotnet publish -c Release` in `android`. The signed `PatrolSense.apk` lands under `bin/Release/net10.0-android/publish/`.
 
 Web flasher: in `web`, run `npm install`, then `python make.py`. It packs `firmware/` into `docs/index.html`.
 

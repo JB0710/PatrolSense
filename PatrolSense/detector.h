@@ -8,7 +8,7 @@ namespace ps {
 enum class State : uint8_t { Clear, Detected, Close };
 enum class Region : uint8_t { Kansas, AllUS };
 enum class Vendor : uint8_t { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility,
-                              Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio };
+                              Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone };
 
 struct Match {
   Vendor vendor = Vendor::None;
@@ -72,8 +72,8 @@ Trend trendOf(const Track& t);
 // A wide band in feet. Signal strength alone can't give a real distance.
 void distanceBand(float rssi, int& nearFt, int& farFt);
 
-enum class BlipKind : uint8_t { Weak, Police, Close, Camera };
-enum class BlipIcon : uint8_t { Dot, Camera, Car, Officer };
+enum class BlipKind : uint8_t { Weak, Police, Close, Camera, Drone };
+enum class BlipIcon : uint8_t { Dot, Camera, Car, Officer, Drone };
 struct Blip {
   uint16_t angle;                   // 0-359, fixed per device. NOT a bearing.
   uint8_t level;                    // 0-100 signal strength

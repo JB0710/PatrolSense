@@ -63,4 +63,18 @@ int main(){
     CHECK(!d.evaluate(1000+8500).best.signal);
     d.reset(); uint32_t t=5000; for(;t<=35000;t+=500){d.observe(rnd,m,-80,t); CHECK(d.evaluate(t).best.signal);} for(;t<=60000;t+=500) d.observe(rnd,m,-80,t); CHECK(!d.evaluate(t).best.signal&&d.evaluate(t).state==State::Detected);
     Match plain=matchMac(ax); for(;t<=90000;t+=500) d.observe(rnd,plain,-80,t); d.observe(rnd,m,-80,t); CHECK(d.evaluate(t).best.signal); }
+  { // Drone Remote ID (ASTM F3411) over BLE: service data UUID 0xFFFA + ODID app code 0x0D
+    uint8_t ble[]={2,1,6, 6,0x16,0xFA,0xFF,0x0D,0x00,0x11,0x22}; Match m=matchBle(rnd,ble,sizeof ble);
+    CHECK(m.vendor==Vendor::Drone&&m.conf==90);
+    ble[5]=0xF9; CHECK(!matchBle(rnd,ble,sizeof ble)); ble[5]=0xFA; ble[7]=0x0C; CHECK(!matchBle(rnd,ble,sizeof ble)); // wrong UUID / app code
+    uint8_t mac[6];
+    uint8_t bc[60]; memset(bc,0,sizeof bc); bc[0]=0x80; for(int i=0;i<6;i++) bc[10+i]=0xAB; // beacon + transmitter addr
+    int o=38; bc[o]=0xDD;bc[o+1]=5;bc[o+2]=0xFA;bc[o+3]=0x0B;bc[o+4]=0xBC;bc[o+5]=0x0D;bc[o+6]=0; // vendor IE, OUI FA:0B:BC type 0x0D
+    CHECK(matchWifi(bc,o+7,true,mac).vendor==Vendor::Drone); CHECK(!memcmp(mac,bc+10,6));
+    bc[o+4]=0xBD; CHECK(!matchWifi(bc,o+7,true,mac)); bc[o+4]=0xBC; // wrong OUI, then restore
+    uint8_t act[48]; memset(act,0,sizeof act); act[0]=0xD0; act[30]=0xFA;act[31]=0x0B;act[32]=0xBC;act[33]=0x0D; // NaN action frame
+    CHECK(matchWifi(act,48,true,mac).vendor==Vendor::Drone);
+    Detector d; Match w=matchWifi(bc,o+7,true,mac); d.observe(mac,w,-70,1); Status s=d.evaluate(2);
+    CHECK(s.state==State::Detected&&s.hasBest&&!strcmp(trackName(s.best),"Drone")); // conf 90 alerts on first hit
+    Blip bl[2]; CHECK(d.blips(bl,2,2)==1&&bl[0].kind==BlipKind::Drone&&bl[0].icon==BlipIcon::Drone); }
   printf("%d checks, %d failed\n",n,fails); return fails!=0; }

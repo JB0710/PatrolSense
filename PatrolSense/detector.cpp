@@ -86,6 +86,7 @@ const char* vendorName(Vendor v) {
     case Vendor::Router: return "Vehicle router";
     case Vendor::Flock: return "Flock camera";
     case Vendor::FlockAudio: return "Flock audio";
+    case Vendor::Drone: return "Drone";
     default: return "";
   }
 }
@@ -129,7 +130,7 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
   const bool camera = contains(adv, len, "BWCDEVICE") || contains(adv, len, "ECIVEDCWB");
   if (camera) keep(m, Vendor::Axon, 90);
   if (contains(adv, len, "BodyWorn Remote")) keep(m, Vendor::Utility, 80);
-  bool company = false, service = false, flockCid = false, raven = false, signal = false;
+  bool company = false, service = false, flockCid = false, raven = false, signal = false, drone = false;
   uint8_t name = 0;
   for (size_t i = 0; i < len;) {
     uint8_t n = adv[i];
@@ -148,6 +149,9 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
         if (!memcmp(d + k, kBaseUuid, 12) && !d[k + 14] && !d[k + 15] && ravenId(d[k + 12] | d[k + 13] << 8)) raven = true;
     // Published descriptions of the trigger: service data FE6C with a 24-byte message.
     if (type == 0x16 && dl == 26 && (d[0] | d[1] << 8) == 0xFE6C) signal = true;
+    // Drone Remote ID (ASTM F3411): service data UUID 0xFFFA then ODID app code 0x0D.
+    // One signature covers BT4 legacy and BT5 long-range advertising.
+    if (type == 0x16 && dl >= 3 && (d[0] | d[1] << 8) == 0xFFFA && d[2] == 0x0D) drone = true;
     if (type == 0x02 || type == 0x03 || type == 0x16) {
       size_t end = type == 0x16 ? (dl >= 2 ? 2 : 0) : dl;   // service data: only the UUID
       for (size_t k = 0; k + 1 < end; k += 2) {
@@ -163,6 +167,7 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
   if (name) keep(m, Vendor::Flock, flockCid && name == 70 ? 80 : name);
   else if (flockCid) keep(m, Vendor::Flock, 40);     // a module maker other products share
   if (raven) keep(m, Vendor::FlockAudio, 80);
+  if (drone) keep(m, Vendor::Drone, 90);
   return m;
 }
 
@@ -173,6 +178,26 @@ Match matchSsid(const char* s, size_t n) {
   if (n >= 5 && !memcmp(s, "AXON-", 5)) keep(m, Vendor::Axon, 75);
   if (startsWith(s, n, "flock-")) keep(m, Vendor::Flock, 88);
   return m;
+}
+
+// Drone Remote ID over Wi-Fi (ASTM F3411): a vendor-specific element whose OUI is
+// FA:0B:BC and OUI type 0x0D. In a beacon it is a tagged element; in a Wi-Fi NaN
+// service-discovery action frame it sits inside the action body.
+static bool odidWifi(const uint8_t* f, size_t len, uint8_t sub) {
+  if (sub == 8 || sub == 5) {                          // beacon / probe response
+    for (size_t o = 36; o + 2 <= len;) {
+      uint8_t tag = f[o], tl = f[o + 1];
+      if (o + 2 + (size_t)tl > len) break;
+      if (tag == 0xDD && tl >= 4 && f[o + 2] == 0xFA && f[o + 3] == 0x0B && f[o + 4] == 0xBC && f[o + 5] == 0x0D)
+        return true;
+      o += 2 + tl;
+    }
+    return false;
+  }
+  if (sub == 13)                                       // public/NaN action frame
+    for (size_t i = 24; i + 4 <= len; i++)
+      if (f[i] == 0xFA && f[i + 1] == 0x0B && f[i + 2] == 0xBC && f[i + 3] == 0x0D) return true;
+  return false;
 }
 
 Match matchWifi(const uint8_t* f, size_t len, bool mgmt, uint8_t mac[6]) {
@@ -187,6 +212,7 @@ Match matchWifi(const uint8_t* f, size_t len, bool mgmt, uint8_t mac[6]) {
       if (s) keep(m, s.vendor, s.conf);
     }
   }
+  if (mgmt && odidWifi(f, len, sub)) keep(m, Vendor::Drone, 90);
   return m;
 }
 
@@ -250,16 +276,17 @@ int Detector::blips(Blip* out, int max, uint32_t now) const {
   for (const Track& t : tracks_) {
     if (!t.used || n >= max || now - t.lastSeen > kHoldMs || isIgnored(t.mac)) continue;
     bool cam = isCamera(t.match.vendor);
+    bool drone = t.match.vendor == Vendor::Drone;
     if (cam && !cfg.flockAlerts) continue;
     uint32_t h = 2166136261u;       // spread devices around the scope by address
     for (uint8_t b : t.mac) h = (h ^ b) * 16777619u;
     out[n].angle = (h ^ h >> 15) % 360;
     out[n].level = levelFor(t.rssi);
-    out[n].kind = !alerts(t) ? BlipKind::Weak : cam ? BlipKind::Camera
+    out[n].kind = !alerts(t) ? BlipKind::Weak : drone ? BlipKind::Drone : cam ? BlipKind::Camera
                   : t.rssi >= closeRssi(cfg) ? BlipKind::Close : BlipKind::Police;
     const bool sig = signalActive(t, now);
     out[n].icon = out[n].kind == BlipKind::Weak ? BlipIcon::Dot
-                  : sig ? BlipIcon::Car : cam ? BlipIcon::Camera : BlipIcon::Officer;
+                  : drone ? BlipIcon::Drone : sig ? BlipIcon::Car : cam ? BlipIcon::Camera : BlipIcon::Officer;
     n++;
   }
   return n;

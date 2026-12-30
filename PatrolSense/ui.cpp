@@ -51,6 +51,8 @@ static Mode modeOf(const ps::Status& s) {
   return s.state == ps::State::Close ? M_CLOSE : s.state == ps::State::Detected ? M_DETECTED
          : s.hasCamera ? M_CAMERA : M_CLEAR;
 }
+// True while an alert banner occupies y44-78, so the scope can sit under it.
+static bool gBannerShown = false;
 
 void uiMain(TFT_eSPI& g, const View& v, bool full) {
   static View old;
@@ -96,8 +98,10 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   const uint16_t c = kColour[mode];
   if (modeNew) {
     if (settings.hideClear && mode == M_CLEAR && !signal) {
+      gBannerShown = false;
       g.fillRect(0, 44, 240, 34, kBg);                 // CLEAR banner hidden by setting
     } else {
+      gBannerShown = true;
       g.fillRect(0, 44, 240, 34, c);
       big(g, signal ? "AXON SIGNAL" : kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
     }
@@ -246,16 +250,18 @@ void uiScope(TFT_eSPI& g, const Blips& b, uint32_t now) {
       if (dot == (pass == 1)) continue;
       polar(p.angle, 10 + (100 - p.level) * (scR - 20) / 100.0f, x, y);
       if (dot) { scope.fillCircle(x, y, 2, SC_DOT); continue; }
-      if (p.kind == ps::BlipKind::Close) scope.drawCircle(x, y, 11, SC_CLOSE);
       const Icon& ic = p.icon == ps::BlipIcon::Car ? kIcon_CAR
-                       : p.icon == ps::BlipIcon::Camera ? kIcon_CAM : kIcon_COP;
+                       : p.icon == ps::BlipIcon::Camera ? kIcon_CAM
+                       : p.icon == ps::BlipIcon::Drone ? kIcon_DRONE : kIcon_COP;
       blitIcon(scope, x, y, ic);
     }
   scope.fillTriangle(scMid, scMid - 6, scMid + 5, scMid + 5, scMid - 5, scMid + 5, SC_YOU);
+  const int hide = (gBannerShown && scY < 78) ? 78 - scY : 0;   // rows the banner sits over: keep the banner on top
 #ifdef PS_EMULATOR
-  for (int j = 0; j < scD; j++) for (int i = 0; i < scD; i++) g.drawPixel(scX + i, scY + j, scope.readPixel(i, j));
+  for (int j = hide; j < scD; j++) for (int i = 0; i < scD; i++) g.drawPixel(scX + i, scY + j, scope.readPixel(i, j));
 #else
-  scope.pushSprite(scX, scY);
+  if (hide) { scope.fillRect(0, 0, scD, hide, 0x0001); scope.pushSprite(scX, scY, 0x0001); }
+  else scope.pushSprite(scX, scY);
 #endif
 }
 

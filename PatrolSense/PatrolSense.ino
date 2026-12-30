@@ -13,7 +13,7 @@
 #include "battery.h"
 #include "ui.h"
 
-#define PS_VERSION "1.5.0"
+#define PS_VERSION "1.6.0"
 
 TFT_eSPI tft;
 static ps::Detector detector;
