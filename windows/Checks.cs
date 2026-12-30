@@ -21,6 +21,9 @@ static class Checks
         Check(Ble(S(0xFF, 0x4D, 3, 1, 2)).Conf == 60); Check(Ble(S(0xFF, 0x4D, 3, 1, 2), S(3, 0x81, 0xFC)).Conf == 80);
         Check(!Ble(S(0xFF, 0x4C, 0, 1, 2)).Found); Check(!Ble(S(0x16, 0x0F, 0x18, 0x81, 0xFC)).Found); Check(!Ble(S(0xFF, 0x4D)).Found); Check(!Ble(S(3, 0x81)).Found);
         Check(Ble(S(0xFF, [1, 2, .. "BWCDEVICE"u8])).Conf == 90);
+        // Drone Remote ID: service data UUID 0xFFFA + ODID app code 0x0D
+        Check(Ble(S(0x16, 0xFA, 0xFF, 0x0D, 0x00)) is { Vendor: Vendor.Drone, Conf: 90 });
+        Check(!Ble(S(0x16, 0xF9, 0xFF, 0x0D, 0x00)).Found); Check(!Ble(S(0x16, 0xFA, 0xFF, 0x0C, 0x00)).Found);
         Check(Signatures.Ssid("AB3-X60A").Conf == 80); Check(!Signatures.Ssid("AB5-X").Found); Check(!Signatures.Ssid("ABC").Found); Check(Signatures.Ssid("AXON-1").Found); Check(!Signatures.Ssid("Axon12-5g").Found);
         Check(Signatures.Ssid("Flock-A1").Conf == 88); Check(!Signatures.Ssid("Flocking").Found);
         Check(Ble(N("FS Ext Battery")).Conf == 80); Check(Ble(N("Penguin-0123456789")).Conf == 70); Check(Ble(N("Penguin-0123456789"), S(0xFF, 0xC8, 9)).Conf == 80);

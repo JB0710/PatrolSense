@@ -27,7 +27,8 @@ public sealed class Scope : FrameworkElement
     }
 
     static Color ColorOf(Track t, bool alerts, bool close) =>
-        !alerts ? Color.FromRgb(150, 170, 190) : t.IsCamera ? Color.FromRgb(196, 134, 255) : close ? Color.FromRgb(255, 70, 80) : Color.FromRgb(255, 184, 28);
+        !alerts ? Color.FromRgb(150, 170, 190) : t.IsCamera ? Color.FromRgb(196, 134, 255)
+        : t.Match.Vendor == Vendor.Drone ? Color.FromRgb(64, 160, 255) : close ? Color.FromRgb(255, 70, 80) : Color.FromRgb(255, 184, 28);
 
     protected override void OnRender(DrawingContext dc)
     {

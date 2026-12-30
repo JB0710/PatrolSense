@@ -222,7 +222,7 @@ public sealed class Ui(Core core)
             double a = t.Angle * Math.PI / 180, d = r * (0.14 + 0.78 * (100 - Detector.Level(t.Rssi)) / 100);
             float px = cx + (float)(d * Math.Sin(a)), py = cy - (float)(d * Math.Cos(a));
             float glow = (sweep - t.Angle + 360) % 360 < 200 ? 1 : 0.6f;             // brightens as the sweep passes
-            uint c = !alert ? 0xFFAAB2BE : t.IsCamera ? Lilac : close ? 0xFFFF3C42 : Amber;
+            uint c = !alert ? 0xFFAAB2BE : t.Match.Vendor == Vendor.Drone ? Blue : t.IsCamera ? Lilac : close ? 0xFFFF3C42 : Amber;
             if (!alert) { g.Disc(px, py, 4, Fade(c, 0.7f * glow)); continue; }
             g.Disc(px, py, 17, Fade(c, 0.12f * glow));
             g.Disc(px, py, 12, Fade(c, 0.18f * glow));
@@ -240,7 +240,7 @@ public sealed class Ui(Core core)
         for (int i = 0; i < all.Count && (i + 1) * (row + 7) - 7 <= h; i++, y += row + 7)
         {
             Track t = all[i];
-            uint c = !core.Detector.Alerts(t) ? Dim : t.IsCamera ? Lilac : t.Rssi >= core.Detector.CloseRssi ? 0xFFFF5A64 : Amber;
+            uint c = !core.Detector.Alerts(t) ? Dim : t.Match.Vendor == Vendor.Drone ? Blue : t.IsCamera ? Lilac : t.Rssi >= core.Detector.CloseRssi ? 0xFFFF5A64 : Amber;
             g.Box(x, y, w, row, 10, Card);
             g.Box(x, y + 10, 5, row - 20, 2.5f, c);
             float room = w - 16 - 172;

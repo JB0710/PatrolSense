@@ -6,7 +6,7 @@ namespace PatrolSense;
 public enum State { Clear, Detected, Close }
 public enum Region { Kansas, AllUS }
 public enum Trend { Unknown, Steady, Closing, Leaving }
-public enum Vendor { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility, Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio }
+public enum Vendor { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility, Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone }
 
 public readonly record struct Match(Vendor Vendor, int Conf, bool Signal = false)
 {
@@ -76,7 +76,7 @@ public static class Signatures
         Vendor.Motorola => "Motorola radio", Vendor.Utility => "Utility BodyWorn", Vendor.Vievu => "Vievu",
         Vendor.Icop => "ICOP dash cam", Vendor.MobileVision => "Mobile-Vision", Vendor.IntlPolice => "Intl Police Tech",
         Vendor.ProVision => "Pro-Vision", Vendor.Zepcam => "Zepcam", Vendor.Router => "Vehicle router",
-        Vendor.Flock => "Flock camera", Vendor.FlockAudio => "Flock audio sensor", _ => "",
+        Vendor.Flock => "Flock camera", Vendor.FlockAudio => "Flock audio sensor", Vendor.Drone => "Drone", _ => "",
     };
 
     public static Match Mac(ulong mac)
@@ -100,13 +100,15 @@ public static class Signatures
     public static Match Ble(ulong mac, IEnumerable<(byte Type, byte[] Data)> sections)
     {
         Match m = Mac(mac);
-        bool company = false, service = false, flockCid = false, raven = false, signal = false, camera = false;
+        bool company = false, service = false, flockCid = false, raven = false, signal = false, camera = false, drone = false;
         int name = 0;
         foreach (var (type, d) in sections)
         {
             if (Has(d, "BWCDEVICE") || Has(d, "ECIVEDCWB")) { camera = true; m = m.Or(Vendor.Axon, 90); }
             // Published descriptions of the trigger: service data FE6C with a 24-byte message.
             signal |= type == 0x16 && d.Length == 26 && d[0] == 0x6C && d[1] == 0xFE;
+            // Drone Remote ID (ASTM F3411): service data UUID 0xFFFA then ODID app code 0x0D (BT4 and BT5).
+            drone |= type == 0x16 && d.Length >= 3 && d[0] == 0xFA && d[1] == 0xFF && d[2] == 0x0D;
             if (Has(d, "BodyWorn Remote")) m = m.Or(Vendor.Utility, 80);
             if (type == 0xFF && d.Length >= 2)
             {
@@ -130,6 +132,7 @@ public static class Signatures
         if (name > 0) m = m.Or(Vendor.Flock, flockCid && name == 70 ? 80 : name);
         else if (flockCid) m = m.Or(Vendor.Flock, 40);
         if (raven) m = m.Or(Vendor.FlockAudio, 80);
+        if (drone) m = m.Or(Vendor.Drone, 90);
         if (signal && !camera) m = m.Or(Vendor.Axon, 80);
         return m with { Signal = signal && !camera && m.Vendor == Vendor.Axon };
     }

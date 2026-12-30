@@ -2,7 +2,7 @@
 
 An in-car alert that listens for Bluetooth and Wi-Fi from police body cameras and in-car video. It only listens and never transmits.
 
-It can also flag Flock license plate cameras and drones that broadcast Remote ID. A [portable Windows version](#windows-version) and an [Android app](#android-version) do the same police-equipment and siren detection on a tablet, laptop or phone.
+It can also flag Flock license plate cameras and drones that broadcast Remote ID. A [portable Windows version](#windows-version) and an [Android app](#android-version) bring the same detection to a tablet, laptop or phone.
 
 **Clear means nothing was heard. It does not mean no police are nearby.** A car whose equipment is off, or uses signals this board can't hear, won't show. It is not a radar or laser detector.
 
@@ -10,7 +10,7 @@ It can also flag Flock license plate cameras and drones that broadcast Remote ID
 
 ## New in 1.6.0
 
-- **Drone detection (ESP32).** Decodes drone Remote ID (ASTM F3411) over both Bluetooth and Wi-Fi — the identification beacon that nearly all current drones are required to broadcast. A drone shows as its own icon on the scope with a distinct alert, and the readout names it. Older or deliberately non-compliant drones that don't broadcast won't show. Wi-Fi Remote ID (DJI and similar) is read in the board's existing passive Wi-Fi scan; the Windows and Android apps are unchanged here.
+- **Drone detection.** Decodes drone Remote ID (ASTM F3411) — the identification beacon that nearly all current drones are required to broadcast. A drone shows as its own blip with a distinct alert, and the readout names it. The ESP32 reads it over **both Bluetooth and Wi-Fi**; the Windows and Android apps read it over **Bluetooth only**, because stock phones and the Windows scan API don't expose the drone data in Wi-Fi beacons. Older or deliberately non-compliant drones that don't broadcast won't show.
 - The alert banner now stays on top of the radar scope instead of being clipped when the scope is enlarged, and the red proximity ring around close icons has been removed.
 
 ## New in 1.5.0
