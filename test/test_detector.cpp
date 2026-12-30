@@ -54,4 +54,13 @@ int main(){
     for(int i=0;i<12;i++) d.observe(ax,m,-57-3*i,200+i); d.list(o,3,220); CHECK(trendOf(o[0])==Trend::Leaving); for(int i=0;i<90;i++) d.observe(ax,m,-80,300+i); d.list(o,3,400); CHECK(trendOf(o[0])==Trend::Steady);
     for(int i=0;i<6;i++){uint8_t a[6]={0,0x25,0xDF,9,9,(uint8_t)i}; d.observe(a,m,-60-(i*7)%11,400);} CHECK(d.list(o,3,401)==3&&o[0].rssi>=o[1].rssi&&o[1].rssi>=o[2].rssi&&o[0].rssi==-60); CHECK(d.list(o,3,90000)==0);
     int a,b,pa=0,pb=0; for(int r=-30;r>=-110;r--){distanceBand(r,a,b); CHECK(a<b&&a>=pa&&b>=pb&&a>=5&&b<=1000); pa=a;pb=b;} }
+  { // Axon Signal: service data FE6C with 24 bytes, for up to about 30 seconds
+    uint8_t a[31]={2,1,6,27,0x16,0x6C,0xFE}; for(int i=7;i<31;i++) a[i]=i; Match m=matchBle(rnd,a,31); CHECK(m.vendor==Vendor::Axon&&m.conf==80&&m.signal);
+    CHECK(!matchBle(rnd,cid,sizeof cid).signal); a[3]=26; CHECK(!matchBle(rnd,a,30).signal); a[3]=27; a[5]=0x6B; CHECK(!matchBle(rnd,a,31).signal); a[5]=0x6C; memcpy(a+9,"BWCDEVICE",9); CHECK(!matchBle(rnd,a,31).signal&&matchBle(rnd,a,31).conf==90);
+    Detector d; d.observe(rnd,m,-80,1000); Status s=d.evaluate(1001); CHECK(s.state==State::Detected&&s.best.signal&&!strcmp(trackName(s.best),"Axon Signal"));
+    d.observe(ax,matchMac(ax),-50,1002); d.observe(ax,matchMac(ax),-50,1003); s=d.evaluate(1004); CHECK(s.best.signal&&s.state==State::Close); // outranks a stronger camera
+    Track o[4]; CHECK(d.list(o,4,1004)==2&&!o[0].signal&&o[1].signal);
+    CHECK(!d.evaluate(1000+8500).best.signal);
+    d.reset(); uint32_t t=5000; for(;t<=35000;t+=500){d.observe(rnd,m,-80,t); CHECK(d.evaluate(t).best.signal);} for(;t<=60000;t+=500) d.observe(rnd,m,-80,t); CHECK(!d.evaluate(t).best.signal&&d.evaluate(t).state==State::Detected);
+    Match plain=matchMac(ax); for(;t<=90000;t+=500) d.observe(rnd,plain,-80,t); d.observe(rnd,m,-80,t); CHECK(d.evaluate(t).best.signal); }
   printf("%d checks, %d failed\n",n,fails); return fails!=0; }

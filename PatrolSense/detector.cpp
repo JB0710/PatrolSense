@@ -119,9 +119,10 @@ Match matchMac(const uint8_t mac[6]) {
 
 Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
   Match m = matchMac(mac);
-  if (contains(adv, len, "BWCDEVICE") || contains(adv, len, "ECIVEDCWB")) keep(m, Vendor::Axon, 90);
+  const bool camera = contains(adv, len, "BWCDEVICE") || contains(adv, len, "ECIVEDCWB");
+  if (camera) keep(m, Vendor::Axon, 90);
   if (contains(adv, len, "BodyWorn Remote")) keep(m, Vendor::Utility, 80);
-  bool company = false, service = false, flockCid = false, raven = false;
+  bool company = false, service = false, flockCid = false, raven = false, signal = false;
   uint8_t name = 0;
   for (size_t i = 0; i < len;) {
     uint8_t n = adv[i];
@@ -138,6 +139,8 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
     if (type == 0x06 || type == 0x07)
       for (size_t k = 0; k + 16 <= dl; k += 16)
         if (!memcmp(d + k, kBaseUuid, 12) && !d[k + 14] && !d[k + 15] && ravenId(d[k + 12] | d[k + 13] << 8)) raven = true;
+    // Published descriptions of the trigger: service data FE6C with a 24-byte message.
+    if (type == 0x16 && dl == 26 && (d[0] | d[1] << 8) == 0xFE6C) signal = true;
     if (type == 0x02 || type == 0x03 || type == 0x16) {
       size_t end = type == 0x16 ? (dl >= 2 ? 2 : 0) : dl;   // service data: only the UUID
       for (size_t k = 0; k + 1 < end; k += 2) {
@@ -149,6 +152,7 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
     i += 1 + n;
   }
   if (company || service) keep(m, Vendor::Axon, company && service ? 80 : 60);
+  if (signal && !camera) { keep(m, Vendor::Axon, 80); m.signal = m.vendor == Vendor::Axon; }
   if (name) keep(m, Vendor::Flock, flockCid && name == 70 ? 80 : name);
   else if (flockCid) keep(m, Vendor::Flock, 40);     // a module maker other products share
   if (raven) keep(m, Vendor::FlockAudio, 80);
@@ -218,6 +222,11 @@ void Detector::observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t 
     slot->slow += 0.08f * (rssi - slot->slow);
   }
   if (m.conf >= slot->match.conf) slot->match = m;
+  if (m.signal) {
+    if (!slot->signalled || now - slot->signalLast > 20000) slot->signalFirst = now;
+    slot->signalled = true;
+    slot->signalLast = now;
+  }
   if (slot->hits < 0xFFFF) slot->hits++;
   slot->lastSeen = now;
 }
@@ -253,10 +262,16 @@ int Detector::list(Track* out, int max, uint32_t now) const {
     if (isCamera(t.match.vendor) && !cfg.flockAlerts) continue;
     int i = n < max ? n : max;
     for (; i > 0 && out[i - 1].rssi < t.rssi; i--) if (i < max) out[i] = out[i - 1];
-    if (i < max) { out[i] = t; if (n < max) n++; }
+    if (i < max) { out[i] = t; out[i].signal = signalActive(t, now); if (n < max) n++; }
   }
   return n;
 }
+
+bool signalActive(const Track& t, uint32_t now) {
+  return t.signalled && now - t.signalLast <= 8000 && t.signalLast - t.signalFirst <= 40000;
+}
+
+const char* trackName(const Track& t) { return t.signal ? "Axon Signal" : vendorName(t.match.vendor); }
 
 Trend trendOf(const Track& t) {
   if (t.hits < 5) return Trend::Unknown;
@@ -293,7 +308,8 @@ Status Detector::evaluate(uint32_t now) {
     }
     int limit = state_ == State::Close ? closeAt - 6 : closeAt;  // stops flicker at the edge
     if (t.hits >= 2 && t.rssi >= limit && age <= kCloseHoldMs) close = true;
-    if (!s.hasBest || t.rssi > s.best.rssi) { s.best = t; s.hasBest = true; }
+    const bool signal = signalActive(t, now);                    // outranks a merely stronger device
+    if (!s.hasBest || (signal != s.best.signal ? signal : t.rssi > s.best.rssi)) { s.best = t; s.best.signal = signal; s.hasBest = true; }
   }
   if (s.hasBest) {
     s.state = close ? State::Close : State::Detected;

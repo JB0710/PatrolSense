@@ -1,12 +1,12 @@
-# PatrolSense for ESP32-DIV
+# PatrolSense for ESP32-DIV and Windows
 
 An in-car alert that listens for Bluetooth and Wi-Fi from police body cameras and in-car video. It only listens and never transmits.
 
-It can also flag Flock license plate cameras.
+It can also flag Flock license plate cameras. A [portable Windows version](#windows-version) does the same on a tablet or laptop, and listens for sirens too.
 
 **Clear means nothing was heard. It does not mean no police are nearby.** A car whose equipment is off, or uses signals this board can't hear, won't show. It is not a radar or laser detector.
 
-![The Radar tab when clear, near a Flock camera, with a signal and up close, and the List tab](docs/screens.png)
+![The Radar tab when clear, near a Flock camera, with a signal, up close and with Axon Signal, and the List tab](docs/screens.png)
 
 ## Install
 
@@ -23,8 +23,11 @@ It picks the v1 or v2 firmware by itself. If the board doesn't answer, hold BOOT
 | Flock nearby | Violet | Steady white | One two-note chime |
 | Signal detected | Amber | Red and blue, brighter and quicker as it gets stronger | Beeps, faster as it gets stronger |
 | Close proximity | Red | Red and blue at their brightest | Rapid beeps |
+| Axon Signal | Amber, or red when close | Same as above | Same as above |
 
 **The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, and small grey dots are weak matches.
+
+**Axon Signal** means a Bluetooth message that tells nearby Axon cameras to start recording. A patrol car can send it for 30 seconds when its light bar comes on, but other triggers send it too, so it is a hint that lights may be on, not proof. Axon rates its range at 30 feet or so. The match comes from published descriptions of the message (service data `FE6C`, 24 bytes) and **has not been checked against a real patrol car**. A device that sends it for more than 40 seconds is treated as ordinary Axon equipment.
 
 Keep the LEDs out of view from outside the car. Red and blue flashing lights can be mistaken for police lights and may be illegal if other drivers can see them. **LED bar** in Setup switches to amber and red, or off.
 
@@ -61,9 +64,25 @@ A **?** means neither works on your board. The log says which source is in use. 
 
 Signal strength is only a rough guide to distance. Car bodies, buildings and antennas all change it.
 
+## Windows version
+
+![A siren heard by the Windows version](docs/windows.png)
+
+Made for the Dell Pro Rugged 12 tablet, and runs on any 64-bit Windows 10 (2004 or later) or Windows 11 PC. Download the zip from [Releases](https://github.com/JB0710/PatrolSense/releases), unzip it and open `PatrolSense.exe`. Nothing is installed. Settings and logs stay in the same folder. The program isn't signed, so Windows may ask you to confirm it.
+
+It runs full screen, and the outer edge flashes during an alert. The flashing is bright, so keep it out of view from outside the car.
+
+- **Bluetooth** does most of the work. Some Rugged 12 tablets are sold without it.
+- **Wi-Fi** needs Location turned on in Windows, and only sees access points. Unlike the ESP32 version it isn't fully silent: Windows sends ordinary Wi-Fi scan requests. Turn it off in Setup if that matters.
+- **Siren listening** uses the microphone. Sound is examined as it arrives and is never saved or sent. It knows the wail and the yelp. It does not look for two-tone (hi-lo) horns or the short phaser sound, and it can't tell direction or distance.
+
+In a test on the public [ESC-50](https://github.com/karolpiczak/ESC-50) recordings, siren listening caught 12 of 15 emergency vehicle sirens and wrongly reported 8 of 1,960 other five-second clips (cows, a cat, alarm clocks, a knock, a vacuum cleaner). Its limits were tuned on those same recordings, so expect worse on the road. It has not been tested in a moving car. Closed windows and road noise shorten its reach a lot, and music, films, car alarms and sirens on the radio can set it off. **Use your mirrors and ears first.**
+
 ## Build
 
 `pio run -e div_v2` or `pio run -e div_v1`. The firmware in this repository was built from the same sources and settings with a separate script, so the PlatformIO setup itself is untested. Detection tests: `g++ -std=c++11 test/test_detector.cpp PatrolSense/detector.cpp PatrolSense/battery_math.cpp -o t && ./t`
+
+Windows: with the .NET 10 SDK, run `dotnet publish -c Release` in `windows`. `PatrolSense.exe --test out.txt` runs its checks.
 
 Web flasher: in `web`, run `npm install`, then `python make.py`. It packs `firmware/` into `docs/index.html`.
 

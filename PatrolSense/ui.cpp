@@ -55,7 +55,8 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   static Mode oldMode;
   const ps::Status& s = v.status;
   const Mode mode = modeOf(s);
-  const bool modeNew = full || mode != oldMode;
+  const bool signal = s.hasBest && s.best.signal;
+  const bool modeNew = full || mode != oldMode || signal != (old.status.hasBest && old.status.best.signal);
 
   if (full) { g.fillScreen(kBg); tabs(g, TAB_RADAR); }
   if (full || v.region != old.region || v.demo != old.demo || v.logging != old.logging || v.noCard != old.noCard) {
@@ -93,7 +94,7 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   const uint16_t c = kColour[mode];
   if (modeNew) {
     g.fillRect(0, 44, 240, 34, c);
-    big(g, kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
+    big(g, signal ? "AXON SIGNAL" : kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
   }
   const bool any = mode != M_CLEAR;
   const ps::Track& t = mode == M_CAMERA ? s.camera : s.best;
@@ -121,7 +122,7 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
 
   // What it is, and how sure the match is.
   char name[32];
-  if (any) snprintf(name, sizeof name, "%s", ps::vendorName(t.match.vendor));
+  if (any) snprintf(name, sizeof name, "%s", ps::trackName(t));
   else if (s.possible != ps::Vendor::None) snprintf(name, sizeof name, "possible: %s", ps::vendorName(s.possible));
   else snprintf(name, sizeof name, "Nothing detected");
   g.setTextPadding(160);
@@ -243,7 +244,7 @@ void uiList(TFT_eSPI& g, const ps::Track* t, int count, int selected, bool full)
     if (i < count) {
       char v[24];
       snprintf(v, sizeof v, "%d dBm  %d%%", (int)t[i].rssi, t[i].match.conf);
-      text(g, ps::vendorName(t[i].match.vendor), 10, y + 12, ML_DATUM, ps::isCamera(t[i].match.vendor) ? RGB(206, 140, 255) : kText, bg, 2);
+      text(g, ps::trackName(t[i]), 10, y + 12, ML_DATUM, ps::isCamera(t[i].match.vendor) ? RGB(206, 140, 255) : kText, bg, 2);
       text(g, v, 230, y + 12, MR_DATUM, kDim, bg, 2);
     } else if (i == 0) {
       text(g, "Nothing detected", 120, y + 12, MC_DATUM, kDim, bg, 2);
@@ -277,17 +278,17 @@ int uiMenuRowAt(int y, int count) {
 void uiKansas(TFT_eSPI& g) {
   g.fillScreen(kBg);
   text(g, "Kansas", 8, 15, ML_DATUM, kText, kBg, 4);
-  // Reported equipment, from public records and news. It can change.
+  // Reported equipment, from public records, news and local reports. It can change.
   static const char* rows[][2] = {
     {"Wichita PD", "Axon"}, {"Topeka PD", "Axon"}, {"Overland Park PD", "Axon"}, {"Leavenworth PD", "Axon"},
     {"Bonner Springs PD", "Axon"}, {"McPherson PD", "Axon"}, {"Reno Co. Sheriff", "Axon"},
     {"Goddard PD", "WatchGuard"}, {"Wildlife & Parks", "Digital Ally"}, {"KU and K-State", "Digital Ally"},
-    {"Highway Patrol", "unconfirmed"}};
+    {"Highway Patrol", "Axon"}};
   for (int i = 0; i < 11; i++) {
     text(g, rows[i][0], 8, 40 + i * 18, ML_DATUM, kText, kBg, 2);
-    text(g, rows[i][1], 232, 40 + i * 18, MR_DATUM, i == 10 ? kAmber : kDim, kBg, 2);
+    text(g, rows[i][1], 232, 40 + i * 18, MR_DATUM, kDim, kBg, 2);
   }
-  text(g, "From public reports. May be outdated.", 120, 252, MC_DATUM, kDim, kBg, 2);
+  text(g, "Public and local reports. May be old.", 120, 252, MC_DATUM, kDim, kBg, 2);
   text(g, "Keep it off the windshield.", 120, 270, MC_DATUM, kDim, kBg, 2);
   text(g, "Tap or press any button to go back", 120, 302, MC_DATUM, kText, kBg, 2);
 }

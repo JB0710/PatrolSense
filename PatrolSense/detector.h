@@ -13,6 +13,7 @@ enum class Vendor : uint8_t { None, Axon, WatchGuard, DigitalAlly, Motorola, Uti
 struct Match {
   Vendor vendor = Vendor::None;
   uint8_t conf = 0;                 // 0-100, before the region adjustment
+  bool signal = false;              // looks like an Axon Signal broadcast
   explicit operator bool() const { return vendor != Vendor::None; }
 };
 
@@ -44,7 +45,16 @@ struct Track {
   float slow = -100;                // lags behind rssi, so the gap shows the trend
   uint16_t hits = 0;
   uint32_t lastSeen = 0;
+  bool signalled = false;
+  uint32_t signalFirst = 0, signalLast = 0;
+  bool signal = false;              // filled in by evaluate() and list()
 };
+
+// Axon Signal tells nearby cameras to record when a light bar comes on, or for
+// other triggers, and lasts 30 seconds. Anything that keeps sending the same
+// message for longer isn't a trigger, so it goes back to being plain Axon.
+bool signalActive(const Track& t, uint32_t now);
+const char* trackName(const Track& t);
 
 struct Status {
   State state = State::Clear;

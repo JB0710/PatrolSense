@@ -13,7 +13,7 @@
 #include "battery.h"
 #include "ui.h"
 
-#define PS_VERSION "1.3.0"
+#define PS_VERSION "1.4.0"
 
 TFT_eSPI tft;
 static ps::Detector detector;
@@ -150,7 +150,9 @@ static void runDemo(uint32_t now) {
   if (t < 3000 || t > 27000) return;
   static const uint8_t mac[6] = {0x00, 0x25, 0xDF, 0xDE, 0x40, 0x01};
   float off = fabsf((float)t - 15000) / 12000;     // 0 when closest, 1 when far
-  detector.observe(mac, ps::matchMac(mac), (int)(-48 - 44 * off), now);
+  ps::Match m = ps::matchMac(mac);
+  m.signal = t > 9000 && t < 21000;                // the light bar comes on partway
+  detector.observe(mac, m, (int)(-48 - 44 * off), now);
 }
 
 #ifdef PS_EMULATOR
@@ -205,7 +207,7 @@ void loop() {
     if (status.state != last) {
       static const char* names[] = {"clear", "detected", "close"};
       logf_("%lu %s %s %d dBm\n", (unsigned long)now, names[(int)status.state],
-                    status.hasBest ? ps::vendorName(status.best.match.vendor) : "-", status.hasBest ? (int)status.best.rssi : 0);
+                    status.hasBest ? ps::trackName(status.best) : "-", status.hasBest ? (int)status.best.rssi : 0);
       last = status.state;
     }
     if (!status.hasBest && !status.hasCamera) muted = false;   // mute lasts for one encounter

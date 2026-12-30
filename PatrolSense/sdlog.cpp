@@ -72,7 +72,7 @@ void logLoop(uint32_t now, const ps::Status& s) {
   static int last;
   static uint32_t at;
   if (!ready) return;
-  const int code = s.state != ps::State::Clear ? (int)s.state : s.hasCamera ? 3 : 0;
+  const int code = s.state != ps::State::Clear ? (int)s.state + (s.best.signal ? 4 : 0) : s.hasCamera ? 3 : 0;
   if (code == last && (code == 0 || now - at < 5000)) return;
   last = code;
   at = now;
@@ -82,8 +82,8 @@ void logLoop(uint32_t now, const ps::Status& s) {
   if (code) {
     const ps::Track& t = code == 3 ? s.camera : s.best;
     const uint8_t* m = t.mac;
-    f.printf("%lu,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%d,%u,%u\n", (unsigned long)now, kNames[code],
-             ps::vendorName(t.match.vendor), m[0], m[1], m[2], m[3], m[4], m[5],
+    f.printf("%lu,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%d,%u,%u\n", (unsigned long)now, kNames[code & 3],
+             ps::trackName(t), m[0], m[1], m[2], m[3], m[4], m[5],
              (int)t.rssi, t.match.conf, t.hits);
   } else {
     f.printf("%lu,clear,,,,,\n", (unsigned long)now);

@@ -41,8 +41,10 @@ static void emulatorRun() {
   v.muted = true;
   v.noCard = true;
   shot("close", v, 2700, false);
+  { ps::Match m = ps::matchMac(mac); m.signal = true; detector.observe(mac, m, -60, 2750); }
   v.muted = false;
   v.noCard = false;
+  shot("signal", v, 2780, false);
   v.logging = true;
   batt(50, true);
   listCount = detector.list(listed, kListRows, 2800);
