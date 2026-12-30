@@ -14,3 +14,6 @@ build-tmp.ps1
 android/bin/
 android/obj/
 shots/
+
+.vscode/
+tester/flipper_patrolsense/dist/
