@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "python make.py" },
+  "devDependencies": { "esbuild": "^0.25.0", "esptool-js": "0.8.1" }
+}

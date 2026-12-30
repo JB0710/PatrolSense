@@ -1,0 +1,6 @@
+*.zip
+__pycache__/
+node_modules/
+package-lock.json
+.pio/
+PatrolSense Web Flasher.html

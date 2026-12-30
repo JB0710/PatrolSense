@@ -1,0 +1,70 @@
+# PatrolSense for ESP32-DIV
+
+An in-car alert that listens for Bluetooth and Wi-Fi from police body cameras and in-car video. It only listens and never transmits.
+
+It can also flag Flock license plate cameras.
+
+**Clear means nothing was heard. It does not mean no police are nearby.** A car whose equipment is off, or uses signals this board can't hear, won't show. It is not a radar or laser detector.
+
+![Main screen: clear, Flock nearby, signal detected, close proximity](docs/screens.png)
+
+## Install
+
+1. Open **<https://jb0710.github.io/PatrolSense/>** in Chrome or Edge on a computer. Offline, download `docs/index.html` and open that instead.
+2. Connect the board by USB, press **Install** and choose its port.
+
+It picks the v1 or v2 firmware by itself. If the board doesn't answer, hold BOOT, tap RESET, release BOOT and try again. To go back to the stock firmware, use <https://cifertech.github.io/ESP32-DIV/>.
+
+## Use
+
+| State | Screen | LEDs (v2) | Sound (v2) |
+|---|---|---|---|
+| Clear | Green | Off | None |
+| Flock nearby | Violet | Steady white | One two-note chime |
+| Signal detected | Amber | Red and blue, brighter and quicker as it gets stronger | Beeps, faster as it gets stronger |
+| Close proximity | Red | Red and blue at their brightest | Rapid beeps |
+
+**The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, and small grey dots are weak matches.
+
+Keep the LEDs out of view from outside the car. Red and blue flashing lights can be mistaken for police lights and may be illegal if other drivers can see them. **LED bar** in the menu switches to amber and red, or off.
+
+| Button | Main screen | Menu |
+|---|---|---|
+| Select | Mute until the signal clears | Change the setting |
+| Left | Ignore this device from now on | Back |
+| Right, Up, Down | Open the menu | Up and Down move |
+
+The touch buttons do the same. Turn on **Demo** in the menu to see a full approach without a real signal.
+
+v1 boards have no buzzer or LEDs, and logging is v2 only.
+
+## Battery meter
+
+Top right. It turns red at 25% and shows a bolt while charging. The v2 can offer two sources, tried in order:
+
+1. **The IP5306 charger chip**, if yours is the I2C version. It reports in 25% steps.
+2. **The battery-sense pin.** The buzzer shares it and normally pulls the voltage too low to read.
+
+A **?** means neither works on your board. The log says which source is in use. On the v2 it comes out of both USB ports, at 115200 baud. The v1 has no supported battery reading.
+
+## Settings
+
+- **Region:** Kansas favors Axon, WatchGuard and Digital Ally, and plays down Pro-Vision (mostly school buses) and Zepcam (European). All US treats every vendor by its standard score.
+- **Sensitivity:** High also alerts on weak matches, such as Motorola radios used by businesses.
+- **Close range:** the signal strength that counts as close: Near -55, Normal -65, Far -75 dBm.
+- **Router alerts:** Cradlepoint vehicle routers. Off by default because buses and shops use them too.
+- **Flock cameras:** alerts for Flock plate cameras and Raven audio sensors. They never count as police. Many Flock cameras no longer broadcast, so expect to miss a lot of them.
+- **LED bar:** Red/blue, Amber/red or Off.
+- **Log to SD card:** writes `patrolsense.csv` to the card. Times are since power-on because the board has no clock. The first partition must be FAT32. **NO SD** at the top of the screen means the card can't be read. It tries again every 20 seconds while nothing is nearby. `tools/sd_check.py` tests the card and slot from a PC.
+
+Signal strength is only a rough guide to distance. Car bodies, buildings and antennas all change it.
+
+## Build
+
+`pio run -e div_v2` or `pio run -e div_v1`. The firmware in this repository was built from the same sources and settings with a separate script, so the PlatformIO setup itself is untested. Detection tests: `g++ -std=c++11 test/test_detector.cpp PatrolSense/detector.cpp PatrolSense/battery_math.cpp -o t && ./t`
+
+Web flasher: in `web`, run `npm install`, then `python make.py`. It packs `firmware/` into `docs/index.html`.
+
+## Credits
+
+Pin maps come from CiferTech's ESP32-DIV project (MIT). Built with Arduino-ESP32, TFT_eSPI, NimBLE-Arduino, Adafruit NeoPixel and XPT2046_Touchscreen. The web flasher uses Espressif's esptool-js (Apache 2.0). Identifiers were cross-checked with the IEEE registry and the RF Sentinel signature list.

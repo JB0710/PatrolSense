@@ -1,0 +1,222 @@
+// PatrolSense: a listen-only police equipment alert for the CiferTech ESP32-DIV.
+// It hears Bluetooth and Wi-Fi from body cameras, in-car video and Flock cameras. It never transmits.
+#include <Arduino.h>
+#include <TFT_eSPI.h>
+#include "board.h"
+#include "applog.h"
+#include "detector.h"
+#include "radio.h"
+#include "alerts.h"
+#include "input.h"
+#include "settings.h"
+#include "sdlog.h"
+#include "battery.h"
+#include "ui.h"
+
+#define PS_VERSION "1.2.2"
+
+TFT_eSPI tft;
+static ps::Detector detector;
+static ps::Status status;
+static bool muted, demo, logging, redraw = true;
+static uint32_t demoStart;
+
+enum class Screen : uint8_t { Main, Menu, Kansas };
+static Screen screen = Screen::Main;
+static int selected;
+
+enum Item { I_REGION, I_SENS, I_CLOSE, I_ROUTER, I_FLOCK, I_VOLUME, I_BRIGHT, I_LIGHTS, I_LOG, I_IGNORES, I_DEMO, I_KANSAS, I_COUNT };
+
+static void setBacklight() {
+  static const uint8_t duty[] = {12, 90, 255};
+  ledcWrite(0, duty[settings.brightness]);
+}
+
+static void drawMenu(TFT_eSPI& g, bool full) {
+  static const char* sens[] = {"Low", "Normal", "High"};
+  static const char* range[] = {"Near", "Normal", "Far"};
+  static const char* vol[] = {"Off", "Low", "High"};
+  static const char* lights[] = {"Off", "Red/blue", "Amber/red"};
+  static const char* bright[] = {"Night", "Medium", "Full"};
+  Row r[I_COUNT] = {{"Region", ""}, {"Sensitivity", ""}, {"Close range", ""}, {"Router alerts", ""}, {"Flock cameras", ""}, {"Volume", ""},
+                    {"Brightness", ""}, {"LED bar", ""}, {"Log to SD card", ""}, {"Clear ignored", ""}, {"Demo", ""}, {"Kansas agencies", ">"}};
+#define SET(i, s) strlcpy(r[i].value, s, sizeof r[i].value)
+  SET(I_REGION, detector.cfg.region == ps::Region::Kansas ? "Kansas" : "All US");
+  SET(I_SENS, sens[detector.cfg.sensitivity]);
+  SET(I_CLOSE, range[detector.cfg.closeRange]);
+  SET(I_ROUTER, detector.cfg.routerAlerts ? "On" : "Off");
+  SET(I_FLOCK, detector.cfg.flockAlerts ? "On" : "Off");
+  SET(I_VOLUME, PIN_BUZZER < 0 ? "no buzzer" : vol[settings.volume]);
+  SET(I_BRIGHT, bright[settings.brightness]);
+  SET(I_LIGHTS, PIXEL_COUNT == 0 ? "no LEDs" : lights[settings.lights]);
+  SET(I_LOG, !PS_HAS_SD ? "v2 only" : logging ? "On" : settings.logSd ? "no card" : "Off");
+  snprintf(r[I_IGNORES].value, sizeof r[0].value, "%u", detector.ignoreCount);
+  SET(I_DEMO, demo ? "On" : "Off");
+#undef SET
+  uiMenu(g, r, I_COUNT, selected, full);
+}
+
+static void go(Screen s) { screen = s; redraw = true; }
+
+static void ignoreCurrent() {
+  if (demo || (!status.hasBest && !status.hasCamera)) return;
+  if (detector.ignore(status.hasBest ? status.best.mac : status.camera.mac)) settingsSave(detector);
+}
+
+static void activate(int item, uint32_t now) {
+  switch (item) {
+    case I_REGION: detector.cfg.region = detector.cfg.region == ps::Region::Kansas ? ps::Region::AllUS : ps::Region::Kansas; break;
+    case I_SENS: detector.cfg.sensitivity = (detector.cfg.sensitivity + 1) % 3; break;
+    case I_CLOSE: detector.cfg.closeRange = (detector.cfg.closeRange + 1) % 3; break;
+    case I_ROUTER: detector.cfg.routerAlerts = !detector.cfg.routerAlerts; break;
+    case I_FLOCK: detector.cfg.flockAlerts = !detector.cfg.flockAlerts; break;
+    case I_VOLUME: settings.volume = (settings.volume + 1) % 3; alertsChirp(now); break;
+    case I_BRIGHT: settings.brightness = (settings.brightness + 1) % 3; setBacklight(); break;
+    case I_LIGHTS: settings.lights = (settings.lights + 1) % 3; break;
+    case I_LOG:
+      settings.logSd = PS_HAS_SD && !logging;
+      if (settings.logSd) logging = logBegin(); else { logStop(); logging = false; }
+      break;
+    case I_IGNORES: detector.clearIgnores(); break;
+    case I_DEMO:
+      demo = !demo;
+      demoStart = now;
+      detector.reset();
+      if (demo) { go(Screen::Main); return; }
+      break;
+    case I_KANSAS: go(Screen::Kansas); return;
+    default: go(Screen::Main); return;
+  }
+  settingsSave(detector);
+  drawMenu(tft, false);
+}
+
+static void handleInput(uint32_t now) {
+  Key k = inputKey(now);
+  int x = 0, y = 0;
+  bool tap = inputTap(now, x, y);
+  if (k == Key::None && !tap) return;
+  if (screen == Screen::Kansas) { go(Screen::Menu); return; }
+  if (screen == Screen::Main) {
+    int b = tap ? uiFooterAt(x, y) : -1;
+    if (k == Key::Select || b == 0) muted = !muted;
+    else if (k == Key::Left || b == 1) ignoreCurrent();
+    else if (k == Key::Right || k == Key::Up || k == Key::Down || b == 2) { selected = 0; go(Screen::Menu); }
+    return;
+  }
+  if (tap) {
+    int row = uiMenuRowAt(y, I_COUNT);
+    if (row >= 0) { selected = row; activate(row, now); }
+  } else if (k == Key::Left) go(Screen::Main);
+  else if (k == Key::Up) { selected = (selected + I_COUNT) % (I_COUNT + 1); drawMenu(tft, false); }
+  else if (k == Key::Down) { selected = (selected + 1) % (I_COUNT + 1); drawMenu(tft, false); }
+  else activate(selected, now);
+}
+
+// Plays a police car, then a Flock camera, through the real detection path.
+static void runDemo(uint32_t now) {
+  static uint32_t last;
+  if (now - last < 300) return;
+  last = now;
+  uint32_t t = (now - demoStart) % 66000;
+  if (t > 41000 && t < 51000) {
+    static const uint8_t cam[6] = {0xB4, 0x1E, 0x52, 0xDE, 0x40, 0x02};
+    detector.observe(cam, ps::matchMac(cam), (int)(-58 - 30 * fabsf((float)t - 46000) / 5000), now);
+  }
+  if (t < 3000 || t > 27000) return;
+  static const uint8_t mac[6] = {0x00, 0x25, 0xDF, 0xDE, 0x40, 0x01};
+  float off = fabsf((float)t - 15000) / 12000;     // 0 when closest, 1 when far
+  detector.observe(mac, ps::matchMac(mac), (int)(-48 - 44 * off), now);
+}
+
+#ifdef PS_EMULATOR
+#include "emulator.h"
+#endif
+
+void setup() {
+  logInit();
+  logf_("\nPatrolSense %s, %s\n", PS_VERSION, PS_BOARD_NAME);
+#ifdef BOARD_DIV_V2
+  // Keep the shield's radios idle: chip selects high, transmit enables low.
+  for (int p : {4, 48, 21, 5}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }
+  for (int p : {15, 47, 14}) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+#endif
+  settingsLoad(detector);
+#ifdef PS_EMULATOR
+  emulatorRun();
+#endif
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(PIN_BACKLIGHT, 0);
+  setBacklight();
+  tft.init();
+  tft.setRotation(SCREEN_ROT);
+  uiSplash(tft);
+  uiScopeBegin();
+  inputBegin();
+  alertsBegin();
+#ifdef PS_DIAG
+  void sdDiag();
+  sdDiag();
+#endif
+  if (settings.logSd) logging = logBegin();
+  radioBegin();
+  logf_("listening, free memory %u\n", ESP.getFreeHeap());
+  delay(1500);
+}
+
+void loop() {
+  uint32_t now = millis();
+  radioLoop(now);
+  Sighting s;
+  for (int i = 0; i < 48 && radioNext(s); i++)
+    if (!demo) detector.observe(s.mac, s.match, s.rssi, now);
+  if (demo) runDemo(now);
+  handleInput(now);
+
+  static uint32_t frame;
+  static ps::State last = ps::State::Clear;
+  if (redraw || now - frame >= 100) {
+    frame = now;
+    status = detector.evaluate(now);
+    if (status.state != last) {
+      static const char* names[] = {"clear", "detected", "close"};
+      logf_("%lu %s %s %d dBm\n", (unsigned long)now, names[(int)status.state],
+                    status.hasBest ? ps::vendorName(status.best.match.vendor) : "-", status.hasBest ? (int)status.best.rssi : 0);
+      last = status.state;
+    }
+    if (!status.hasBest && !status.hasCamera) muted = false;   // mute lasts for one encounter
+    static bool camera;
+    if (status.hasCamera != camera) {
+      camera = status.hasCamera;
+      logf_("%lu %s %s\n", (unsigned long)now, camera ? "camera" : "camera gone", camera ? ps::vendorName(status.camera.match.vendor) : "");
+    }
+    bool full = redraw;
+    redraw = false;
+    if (screen == Screen::Main) {
+      View v = {status, detector.cfg.region, muted, settings.volume == 0 || PIN_BUZZER < 0, demo, logging, settings.logSd && !logging, battery()};
+      uiMain(tft, v, full);
+    } else if (full) {
+      if (screen == Screen::Menu) drawMenu(tft, true); else uiKansas(tft);
+    }
+    if (!demo) logLoop(now, status);
+    logging = logReady();
+    // Look for a card again now and then, but only when nothing is happening,
+    // because a failed attempt pauses the screen for a moment.
+    static uint32_t cardAt;
+    if (settings.logSd && !logging && !demo && screen == Screen::Main && !status.hasBest && !status.hasCamera && now - cardAt >= 20000) {
+      cardAt = millis();
+      logging = logBegin();
+    }
+  }
+  batteryLoop(now, !status.hasBest && !status.hasCamera);
+
+  static uint32_t scopeAt;
+  if (screen == Screen::Main && now - scopeAt >= 66) {
+    scopeAt = now;
+    static Blips blips;
+    blips.count = detector.blips(blips.at, ps::Detector::kTracks, now);
+    uiScope(tft, blips, now);
+  }
+  alertsLoop(now, status, muted);
+  delay(2);
+}

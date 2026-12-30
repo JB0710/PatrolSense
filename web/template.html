@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PatrolSense installer</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#080a0e;color:#f0f2f5;font:16px/1.55 system-ui,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:40px 20px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px}h2{font-size:17px;margin:32px 0 8px}
+p,li{color:#c3c9d3}ol{padding-left:22px}a{color:#7db4ff}
+.box{background:#1c2028;border-radius:12px;padding:20px;margin-top:24px}
+button{width:100%;min-height:52px;border:0;border-radius:8px;background:#ffaa00;color:#080a0e;font:600 17px system-ui,"Segoe UI",sans-serif;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}button:focus-visible,summary:focus-visible{outline:3px solid #7db4ff;outline-offset:3px}
+.track{height:12px;background:#2b303a;border-radius:6px;overflow:hidden;margin:18px 0 10px}#bar{height:100%;width:0;background:#189650}
+#status{margin:0;min-height:1.5em;color:#f0f2f5}#status.bad{color:#ff8a8f}#status.good{color:#5fd896}
+label{display:block;margin:12px 0;color:#c3c9d3}select{background:#2b303a;color:inherit;border:1px solid #4a5160;border-radius:6px;padding:6px}
+pre{max-height:220px;overflow:auto;background:#080a0e;padding:12px;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+summary{cursor:pointer;color:#c3c9d3;margin-top:14px}
+</style></head><body><main>
+<h1>Install PatrolSense</h1>
+<p>Firmware 1.2.2 for the CiferTech ESP32-DIV v1 and v2. The right version is picked automatically.</p>
+<div class="box">
+<ol><li>Open this page in Chrome or Edge on a computer.</li><li>Switch the board on and connect it with a USB data cable. On a v2, use the port wired to the CP2102 serial chip.</li><li>Press Install and choose the port, often named CP210x or USB Serial.</li></ol>
+<button id="go">Install</button>
+<div class="track"><div id="bar"></div></div>
+<p id="status" role="status">Ready.</p>
+<details><summary>Options and log</summary>
+<label><input type="checkbox" id="erase"> Erase everything first, including saved settings</label>
+<label>Speed <select id="baud"><option value="460800">Normal</option><option value="115200">Slow, for unreliable cables</option></select></label>
+<pre id="log"></pre></details>
+</div>
+<h2>What this replaces</h2>
+<p>Installing overwrites the stock ESP32-DIV firmware. To go back, use the <a href="https://cifertech.github.io/ESP32-DIV/" target="_blank" rel="noopener">official ESP32-DIV installer</a>.</p>
+<p>Don't use this on a Cheap Yellow Display board. It has the same chip as the v1, so this page can't tell them apart.</p>
+</main>
+<script type="application/json" id="firmware">__FW__</script>
+<script type="module">__JS__</script>
+</body></html>
