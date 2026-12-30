@@ -70,13 +70,37 @@ Signal strength is only a rough guide to distance. Car bodies, buildings and ant
 
 Made for the Dell Pro Rugged 12 tablet, and runs on any 64-bit Windows 10 (2004 or later) or Windows 11 PC. Download the zip from [Releases](https://github.com/JB0710/PatrolSense/releases), unzip it and open `PatrolSense.exe`. Nothing is installed. Settings and logs stay in the same folder. The program isn't signed, so Windows may ask you to confirm it.
 
-It runs full screen, and the outer edge flashes during an alert. The flashing is bright, so keep it out of view from outside the car.
+It runs full screen, and the outer edge flashes during an alert. Close it with the **Exit** button at the top right, which asks once to confirm so a stray touch while driving can't quit it. The flashing is bright, so keep it out of view from outside the car.
 
 - **Bluetooth** does most of the work. Some Rugged 12 tablets are sold without it.
 - **Wi-Fi** needs Location turned on in Windows, and only sees access points. Unlike the ESP32 version it isn't fully silent: Windows sends ordinary Wi-Fi scan requests. Turn it off in Setup if that matters.
 - **Siren listening** uses the microphone. Sound is examined as it arrives and is never saved or sent. It knows the wail and the yelp. It does not look for two-tone (hi-lo) horns or the short phaser sound, and it can't tell direction or distance.
 
 In a test on the public [ESC-50](https://github.com/karolpiczak/ESC-50) recordings, siren listening caught 12 of 15 emergency vehicle sirens and wrongly reported 8 of 1,960 other five-second clips (cows, a cat, alarm clocks, a knock, a vacuum cleaner). Its limits were tuned on those same recordings, so expect worse on the road. It has not been tested in a moving car. Closed windows and road noise shorten its reach a lot, and music, films, car alarms and sirens on the radio can set it off. **Use your mirrors and ears first.**
+
+## Android version
+
+The same detector as a phone app, built from the same code as the Windows version. Download
+`PatrolSense.apk` from [Releases](https://github.com/JB0710/PatrolSense/releases), allow
+installing from your browser or files app, and open it. It is signed with a self-made key,
+so Android will warn that it is from an unknown developer.
+
+It needs **Nearby devices** (Bluetooth) for the main detections, **Microphone** for sirens,
+and **Location** for Wi-Fi scanning (Android ties Wi-Fi scan results to location). The app
+asks for these on first run; it never looks up, stores or sends your location, and siren
+sound is examined as it arrives and never saved. Allow each in Android Settings if you skipped
+it. It keeps the screen on and runs full screen; close it with the **Exit** button (it asks
+once to confirm). Everything else works the same as on Windows, including the demo and the log.
+
+Minimum Android 8.0. The same caveats apply: closed windows and road noise shorten siren
+range, and **Clear never means no police are nearby.**
+
+## Testing
+
+The [`tester/`](tester/) folder has two transmit-only beacons that make PatrolSense light up
+on the bench: a Bluetooth advertiser for any Bluetooth-capable ESP32 (your ESP32-DIV can run
+it), and a Wi-Fi beacon for an ESP32-S2 such as the Flipper Zero Wi-Fi dev board. They only
+advertise test signals and never jam or connect to anything. See the folder's README.
 
 ## Build
 

@@ -5,3 +5,12 @@ node_modules/
 package-lock.json
 .pio/
 PatrolSense Web Flasher.html
+PatrolSense.exe
+PatrolSense.apk
+*.keystore
+xfer*.zip
+android-build.ps1
+build-tmp.ps1
+android/bin/
+android/obj/
+shots/

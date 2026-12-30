@@ -26,7 +26,8 @@
               <Path x:Name="BatteryBolt" Data="M 10 0 L 0 11 L 7 11 L 5 20 L 16 8 L 9 8 Z" Fill="White" Stroke="#071426" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <TextBlock x:Name="BatteryText" FontSize="19" Margin="0,0,18,0"/>
-            <TextBlock x:Name="Clock" FontSize="24" FontWeight="SemiBold" Margin="0,0,4,0"/>
+            <TextBlock x:Name="Clock" FontSize="24" FontWeight="SemiBold" Margin="0,0,16,0"/>
+            <Button x:Name="ExitButton" Content="Exit" Width="92" Height="52" Click="OnExit"/>
           </StackPanel>
         </DockPanel>
 

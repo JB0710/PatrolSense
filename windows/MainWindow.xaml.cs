@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     SirenKind siren;
     float sirenLevel;
     Trend sirenTrend;
-    long dismissedUntil;
+    long dismissedUntil, exitAskedAt = long.MinValue / 2;
     readonly DispatcherTimer timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
     readonly Rectangle[] cells = new Rectangle[24];
     Status status = new();
@@ -175,6 +175,9 @@ public partial class MainWindow : Window
         MicIcon.Foreground = listening ? Cyan : cfg.UseMic ? Amber : Off;
         BtIcon.Foreground = bt ? Cyan : Red;
         WifiIcon.Foreground = wifi ? Cyan : cfg.UseWifi ? Amber : Off;
+        bool asking = now - exitAskedAt < 4000;
+        ExitButton.Content = asking ? "Sure?" : "Exit";
+        ExitButton.Background = asking ? Red : Card;
         Clock.Text = DateTime.Now.ToString("h:mm");
         DrawBattery();
 
@@ -312,7 +315,7 @@ public partial class MainWindow : Window
         Tile("\uE74D", "Clear ignored", $"{cfg.Ignored.Count}", () => cfg.Ignored.Clear());
         Tile("\uE768", "Demo", OnOff(demo), () => ToggleDemo());
         Tile("\uE8FD", "Kansas agencies", "View", () => ShowPage(Page.Kansas));
-        Tile("\uE7E8", "PatrolSense 1.1.0", "Exit", Close, true);
+        Tile("\uE7E8", "PatrolSense 1.2.0", "Exit", Close, true);
     }
 
     void DrawBattery()
@@ -341,6 +344,7 @@ public partial class MainWindow : Window
         Grid.SetColumn(Side, tall ? 0 : 1);
         Grid.SetRow(Side, tall ? 1 : 0);
         Radar.Margin = tall ? new Thickness(0, 0, 0, 14) : new Thickness(4, 0, 16, 0);
+        TabRadar.Width = TabList.Width = TabSetup.Width = tall ? 108 : 138;
         AppName.Visibility = tall ? Visibility.Collapsed : Visibility.Visible;
         Tiles.Columns = tall ? 2 : 4;
         Agencies.Columns = tall ? 1 : 2;
@@ -385,6 +389,15 @@ public partial class MainWindow : Window
     }
 
     void OnTab(object s, RoutedEventArgs e) => ShowPage((Page)int.Parse((string)((Button)s).Tag));
+    /// <summary>Asks for a second tap, so a stray touch while driving can't close the app.</summary>
+    void OnExit(object s, RoutedEventArgs e)
+    {
+        long now = Environment.TickCount64;
+        if (now - exitAskedAt < 4000) { Close(); return; }
+        exitAskedAt = now;
+        slowAt = 0;
+    }
+
     void OnKansasBack(object s, RoutedEventArgs e) => ShowPage(Page.Setup);
     void OnMute(object s, RoutedEventArgs e) { muted = !muted && (status.Shown != null || siren != SirenKind.None); slowAt = 0; }
     void OnIgnore(object s, RoutedEventArgs e)
@@ -491,6 +504,7 @@ public partial class MainWindow : Window
         Shot("siren", false, (w, _) => { w.siren = SirenKind.Wail; w.sirenLevel = 64; w.sirenTrend = Trend.Closing; });
         Shot("signal", false, (w, n) => { See(w, 0x0025DF010203, -88, -74, 12, n); w.detector.Observe(0x0025DF010203, Signatures.Mac(0x0025DF010203) with { Signal = true }, -74, "Bluetooth", n); });
         Shot("portrait-siren", true, (w, _) => { w.siren = SirenKind.Yelp; w.sirenLevel = 80; });
+        Shot("exit", true, (w, n) => { w.demo = true; w.exitAskedAt = n; });
         Shot("list", false, (w, n) => { close(w, n); w.ShowPage(Page.List); });
         Shot("setup", false, (w, _) => w.ShowPage(Page.Setup));
         Shot("kansas", false, (w, _) => w.ShowPage(Page.Kansas));
