@@ -19,4 +19,7 @@
     <Compile Include="..\windows\Detector.cs" Link="Detector.cs"/>
     <Compile Include="..\windows\Siren.cs" Link="Siren.cs"/>
   </ItemGroup>
+  <!-- Release signing (keystore path + passwords) comes from the gitignored signing.props.
+       Without it, Release builds fall back to the auto debug key. -->
+  <Import Project="signing.props" Condition="Exists('signing.props')" />
 </Project>

@@ -8,12 +8,10 @@ PatrolSense Web Flasher.html
 PatrolSense.exe
 PatrolSense.apk
 *.keystore
+*.jks
+android/signing.props
 xfer*.zip
 android-build.ps1
 build-tmp.ps1
 android/bin/
 android/obj/
-shots/
-
-.vscode/
-tester/flipper_patrolsense/dist/
