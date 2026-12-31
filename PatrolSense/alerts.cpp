@@ -51,7 +51,7 @@ uint32_t alertsBatteryPinMillivolts() {
 
 void alertsChirp(uint32_t now) { tone(now, 2700, 60); }
 
-void alertsLoop(uint32_t now, const ps::Status& s, bool muted) {
+void alertsLoop(uint32_t now, const ps::Status& s, bool muted, bool phoneSiren) {
   if (beeping && (int32_t)(now - beepEnd) >= 0) {
     ledcWrite(kBuzzCh, 0);
     beeping = false;
@@ -70,23 +70,26 @@ void alertsLoop(uint32_t now, const ps::Status& s, bool muted) {
     bool close = s.state == ps::State::Close;
     tone(now, close ? 3100 : 2700, close ? 80 : 60);
   }
+  // Companion: relay a siren the phone's microphone heard (this board has no mic of its own).
+  static uint32_t sirenAt;
+  if (phoneSiren && !muted && now - sirenAt >= 350) { sirenAt = now; tone(now, 3100, 90); }
 
 #if PIXEL_COUNT > 0
-  static const uint8_t kMax[] = {24, 90, 220};           // night, medium, full
-  static bool swapped;
-  static uint32_t swapAt;
+  static const uint8_t kMax[] = {12, 45, 110};           // night, medium, full - halved for a softer bar
+  static uint8_t pos;
+  static uint32_t stepAt;
   static uint32_t shown[PIXEL_COUNT];
   uint32_t want[PIXEL_COUNT] = {0};
   const uint32_t top = kMax[settings.brightness];
-  if (settings.lights && s.state != ps::State::Clear) {
-    if (now - swapAt >= ps::ledInterval(s.level)) { swapAt = now; swapped = !swapped; }
-    const uint8_t b = top * ps::ledPower(s.level) / 100;
-    for (int i = 0; i < PIXEL_COUNT; i++) {
-      const bool first = (i < PIXEL_COUNT / 2) != swapped;
-      if (settings.lights == 1) want[i] = first ? pixels.Color(b, 0, 0) : pixels.Color(0, 0, b);
-      else if (s.state == ps::State::Close) want[i] = swapped ? pixels.Color(b, 0, 0) : 0;
-      else want[i] = pixels.Color(b, b * 2 / 5, 0);
-    }
+  if (settings.lights && (s.state != ps::State::Clear || phoneSiren)) {
+    // A single dot chases along the bar. One LED lit at a time, capped at ~18 Hz, is far
+    // gentler on the shared radio than strobing all four - which is what wedged the device.
+    uint32_t step = (s.state == ps::State::Close || phoneSiren) ? 45 : 70;   // fast flat chase; snappier when close/siren
+    if (now - stepAt >= step) { stepAt = now; pos = (pos + 1) % PIXEL_COUNT; }
+    const uint8_t lvl = (phoneSiren && s.state == ps::State::Clear) ? 80 : s.level;   // a relayed siren has no RSSI of its own
+    const uint8_t b = top * ps::ledPower(lvl) / 100;
+    if (settings.lights == 1) want[pos] = (pos & 1) ? pixels.Color(0, 0, b) : pixels.Color(b, 0, 0);   // red/blue chase
+    else want[pos] = pixels.Color(b, b * 2 / 5, 0);      // amber chase
   } else if (settings.lights && s.hasCamera) {           // steady white
     const uint8_t b = top * ps::ledPower(s.cameraLevel) / 300;
     for (uint32_t& p : want) p = pixels.Color(b, b, b);

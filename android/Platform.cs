@@ -21,7 +21,7 @@ namespace PatrolSense;
 
 [Activity(Label = "PatrolSense", MainLauncher = true, Theme = "@android:style/Theme.Black.NoTitleBar.Fullscreen",
           ScreenOrientation = ScreenOrientation.FullUser, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden)]
-public sealed class MainActivity : Activity, IHost
+public sealed partial class MainActivity : Activity, IHost
 {
     Core core = null!;
     Ui ui = null!;
@@ -34,6 +34,7 @@ public sealed class MainActivity : Activity, IHost
     WifiReceiver? wifiReceiver;
     AudioRecord? recorder;
     Thread? micThread;
+    Thread? wifiThread;
     volatile bool running, micWanted;
 
     public bool BluetoothOn { get; private set; }
@@ -47,8 +48,15 @@ public sealed class MainActivity : Activity, IHost
     static readonly string[] Wanted =
     [
         Android.Manifest.Permission.BluetoothScan, Android.Manifest.Permission.BluetoothConnect,
-        Android.Manifest.Permission.AccessFineLocation, Android.Manifest.Permission.RecordAudio,
+        Android.Manifest.Permission.BluetoothAdvertise, Android.Manifest.Permission.AccessFineLocation,
+        Android.Manifest.Permission.RecordAudio, Android.Manifest.Permission.PostNotifications,
     ];
+
+    BluetoothLeAdvertiser? advertiser;
+    AdvCallback? advCallback;
+    bool advertising, serviceOn, bgAsked, pausedScan;
+    byte advByte = 0xFF;
+    long advAt;                 // when the current beacon was built, so its clock stays fresh
 
     protected override void OnCreate(Bundle? state)
     {
@@ -64,10 +72,24 @@ public sealed class MainActivity : Activity, IHost
         var missing = Wanted.Where(p => CheckSelfPermission(p) != Permission.Granted).ToArray();
         if (missing.Length > 0) RequestPermissions(missing, 1); else StartRadios();
     }
+    const int ReqBackgroundLoc = 2;
+
     // kept name GoImmersive to avoid hiding Activity.Immersive
     public override void OnRequestPermissionsResult(int code, string[] permissions, [GeneratedEnum] Permission[] results)
     {
+        if (code == ReqBackgroundLoc) return;   // background-location result; the radios are already running
         StartRadios();
+    }
+
+    // "Allow all the time" location, so Wi-Fi/BLE scanning keeps working with the screen off. Android 11+
+    // won't grant it in the same prompt as the while-using grant, so it's requested on its own the first
+    // time Run-in-background is switched on; the system then offers "Allow all the time".
+    void RequestBackgroundLocation()
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29)) return;   // pre-10: the foreground grant already covers background
+        if (CheckSelfPermission(Android.Manifest.Permission.AccessFineLocation) != Permission.Granted) return;
+        if (CheckSelfPermission(Android.Manifest.Permission.AccessBackgroundLocation) == Permission.Granted) return;
+        try { RequestPermissions([Android.Manifest.Permission.AccessBackgroundLocation], ReqBackgroundLoc); } catch (Java.Lang.Exception) { }
     }
 
     void GoImmersive()
@@ -81,10 +103,13 @@ public sealed class MainActivity : Activity, IHost
     protected override void OnResume()
     {
         base.OnResume();
+        pausedScan = false;                 // cancel any pending background stop
+        bool wasRunning = running;
         running = true;
         RegisterReceiver(wifiReceiver ??= new WifiReceiver(this), new IntentFilter(WifiManager.ScanResultsAvailableAction));
-        RestartScan();   // Location or Bluetooth may have been toggled while away; a fresh scan picks up the change
-        loop.Post(Step);
+        RestartScan();   // no-op if the scan is still alive; starts one fresh scan if it was stopped
+        StartWifi();     // (re)start the independent Wi-Fi scan thread
+        if (!wasRunning) loop.Post(Step);   // keep a single Step loop; don't stack another on a quick resume
     }
 
     // A scan started while Location was off (or before a permission was granted) keeps returning nothing
@@ -94,22 +119,31 @@ public sealed class MainActivity : Activity, IHost
         var manager = (BluetoothManager?)GetSystemService(BluetoothService);
         BluetoothAdapter? adapter = manager?.Adapter;
         if (scanBack == null || adapter == null) return;   // radios not set up yet; the permission callback starts them
-        try { scanner?.StopScan(scanBack); } catch (Java.Lang.Exception) { }
-        scanner = null;
+        if (scanner != null) return;                       // already scanning (kept alive while paired/background). Restarting
+                                                           // a healthy scan trips Android's "scanning too frequently" block,
+                                                           // which kills results for ~30 s. A real teardown nulls scanner first.
         TryStartScan(adapter);
     }
 
     protected override void OnPause()
     {
         base.OnPause();
-        running = false;
         core.Host.Save();
-        try { scanner?.StopScan(scanBack); } catch (Java.Lang.Exception) { }
-        scanner = null;
         try { UnregisterReceiver(wifiReceiver); } catch (Java.Lang.Exception) { }
+        if (core.Cfg.Pair || core.Cfg.Background) return;   // paired or background mode: keep scanning and the loop alive (the service holds us up)
+        // Don't stop the scan immediately: a quick app switch shouldn't stop+restart it (that trips Android's
+        // "scanning too frequently" block). Stop only if we stay backgrounded past the timeout.
+        pausedScan = true;
+        loop.PostDelayed(() =>
+        {
+            if (!pausedScan) return;                        // resumed before the timeout fired
+            running = false;
+            try { scanner?.StopScan(scanBack); } catch (Java.Lang.Exception) { }
+            scanner = null;
+        }, 15000);
     }
 
-    protected override void OnDestroy() { running = false; StopRadios(); base.OnDestroy(); }
+    protected override void OnDestroy() { running = false; StopAdvertising(); StopPairService(); StopRadios(); base.OnDestroy(); }
 
     // ---- the 20-per-second update, like the Windows timer ----
     void Step()
@@ -118,6 +152,10 @@ public sealed class MainActivity : Activity, IHost
         long now = Environment.TickCount64;
         ReadBluetoothState();
         core.Tick(now);
+        if (core.Cfg.Pair) UpdateAdvertising(core.StatusByte); else StopAdvertising();
+        if (core.Cfg.Pair || core.Cfg.Background) EnsureService(); else StopPairService();
+        if (core.Cfg.Background && !bgAsked) { bgAsked = true; RequestBackgroundLocation(); }
+        else if (!core.Cfg.Background) bgAsked = false;
         view.Time = now;
         view.Invalidate();
         loop.PostDelayed(Step, 50);
@@ -171,17 +209,84 @@ public sealed class MainActivity : Activity, IHost
     {
         public override void OnScanResult(ScanCallbackType type, Android.Bluetooth.LE.ScanResult? result) => owner.OnAdvert(result);
         public override void OnBatchScanResults(IList<Android.Bluetooth.LE.ScanResult>? results) { if (results != null) foreach (var r in results) owner.OnAdvert(r); }
+        public override void OnScanFailed(ScanFailure errorCode) => owner.ScanFailed(errorCode);
+    }
+
+    // Recover if Android rejects the scan. The common one is ScanningTooFrequently, where Android blocks
+    // this app's scans for ~30 s; we null the handle, wait out the window, then start one fresh scan.
+    void ScanFailed(ScanFailure code)
+    {
+        scanner = null;
+        BluetoothNote = code == ScanFailure.ScanningTooFrequently ? "Bluetooth busy, retrying" : $"Scan error {code}";
+        loop.PostDelayed(() => { if (running || core.Cfg.Pair || core.Cfg.Background) RestartScan(); },
+                         code == ScanFailure.ScanningTooFrequently ? 31000 : 3000);
     }
 
     void OnAdvert(Android.Bluetooth.LE.ScanResult? result)
     {
         if (result?.Device?.Address == null) return;
         Interlocked.Increment(ref core.HeardTotal);
+        // The board's pairing beacon: manufacturer data FF FF 'P' 'S' 'B' 'D' <status>.
+        byte[]? board = result.ScanRecord?.GetManufacturerSpecificData(0xFFFF);
+        if (board != null && board.Length >= 4 && board[0] == (byte)'P' && board[1] == (byte)'S' && board[2] == (byte)'B' && board[3] == (byte)'D')
+        { core.BoardSeenMs = Environment.TickCount64; return; }
         byte[]? raw = result.ScanRecord?.GetBytes();
         if (raw == null) return;
         ulong mac = Mac(result.Device.Address);
         Match m = Signatures.Ble(mac, Sections(raw));
         if (m.Found) core.Found.Enqueue(new(mac, m, result.Rssi, "Bluetooth"));
+    }
+
+    // ---- companion pairing: advertise our status so the board can alert on it ----
+    sealed class AdvCallback : AdvertiseCallback { }
+
+    void UpdateAdvertising(byte status)
+    {
+        var manager = (BluetoothManager?)GetSystemService(BluetoothService);
+        advertiser ??= manager?.Adapter?.BluetoothLeAdvertiser;
+        if (advertiser == null) return;
+        long nowMs = Java.Lang.JavaSystem.CurrentTimeMillis();
+        if (advertising && status == advByte && nowMs - advAt < 30000) return;   // refresh the time at least every 30 s
+        advByte = status;
+        advAt = nowMs;
+        advCallback ??= new AdvCallback();
+        try { advertiser.StopAdvertising(advCallback); } catch (Java.Lang.Exception) { }
+        try
+        {
+            // Local Unix seconds (offset for this phone's time zone), so the board can show local time
+            // and age its 30-day log. FF FF 'P' 'S' 'C' 'O' <status> <localEpoch:4 LE>.
+            long local = DateTimeOffset.Now.ToUnixTimeSeconds() + (long)DateTimeOffset.Now.Offset.TotalSeconds;
+            byte[] md = [(byte)'P', (byte)'S', (byte)'C', (byte)'O', status,
+                         (byte)local, (byte)(local >> 8), (byte)(local >> 16), (byte)(local >> 24)];
+            var settings = new AdvertiseSettings.Builder()!.SetAdvertiseMode(AdvertiseMode.LowLatency)!.SetConnectable(false)!.SetTxPowerLevel(AdvertiseTx.PowerHigh)!.Build();
+            var data = new AdvertiseData.Builder()!.AddManufacturerData(0xFFFF, md)!.Build();
+            advertiser.StartAdvertising(settings, data, advCallback);
+            advertising = true;
+        }
+        catch (Java.Lang.Exception e) { BluetoothNote = e.Message ?? "Advertise error"; }
+    }
+
+    void StopAdvertising()
+    {
+        if (advertising && advertiser != null && advCallback != null)
+            try { advertiser.StopAdvertising(advCallback); } catch (Java.Lang.Exception) { }
+        advertising = false;
+        advByte = 0xFF;
+    }
+
+    void EnsureService()
+    {
+        if (serviceOn) return;
+        var i = new Intent(this, typeof(SensorService));
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(i); else StartService(i);
+        serviceOn = true;
+    }
+
+    void StopPairService()
+    {
+        if (!serviceOn) return;
+        try { StopService(new Intent(this, typeof(SensorService))); } catch (Java.Lang.Exception) { }
+        serviceOn = false;
     }
 
     static ulong Mac(string address)
@@ -220,6 +325,16 @@ public sealed class MainActivity : Activity, IHost
         try { wifi.StartScan(); ReadWifi(); } catch (Java.Lang.Exception) { }
     }
 
+    // ScanResult.Ssid is deprecated on API 33+ and comes back blank on newer phones (e.g. Android 15),
+    // which silently breaks SSID matches (AB3-, AXON-, Flock-). getWifiSsid() is the current path.
+    static string SsidOf(AWifi.ScanResult r)
+    {
+        string s = "";
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && r.WifiSsid != null) s = r.WifiSsid.ToString() ?? "";
+        if (s.Length == 0) s = r.Ssid ?? "";
+        return s.Trim('"');
+    }
+
     void ReadWifi()
     {
         if (wifi == null || !core.Cfg.UseWifi) return;
@@ -229,13 +344,32 @@ public sealed class MainActivity : Activity, IHost
             {
                 Interlocked.Increment(ref core.HeardTotal);
                 ulong mac = Mac(r.Bssid ?? "00:00:00:00:00:00");
-                Match m = Signatures.Wifi(mac, (r.Ssid ?? "").Trim('"'));
+                Match m = Signatures.Wifi(mac, SsidOf(r));
                 if (m.Found) core.Found.Enqueue(new(mac, m, r.Level, "Wi-Fi"));
             }
             WifiOn = true;
             WifiNote = "Scanning";
         }
         catch (Java.Lang.Exception) { WifiOn = false; }
+    }
+
+    // Wi-Fi scanning runs on its own thread so detection never depends on the microphone being on.
+    void StartWifi()
+    {
+        if (wifiThread == null || !wifiThread.IsAlive)
+        {
+            wifiThread = new Thread(WifiLoop) { IsBackground = true, Name = "WiFi" };
+            wifiThread.Start();
+        }
+    }
+
+    void WifiLoop()
+    {
+        while (running || core.Cfg.Pair || core.Cfg.Background)
+        {
+            WifiScan();            // self-gates on UseWifi / Wi-Fi radio / Location
+            Thread.Sleep(1500);    // Android throttles scans anyway; this also keeps the status note fresh
+        }
     }
 
     // ---- microphone for sirens. Sound is examined as it arrives and never stored or sent. ----
@@ -259,7 +393,6 @@ public sealed class MainActivity : Activity, IHost
             }
             else { MicNote = core.Cfg.UseMic ? "Allow microphone" : "Off"; MicOn = false; }
             Thread.Sleep(400);
-            if (core.Cfg.UseMic) WifiScan();            // piggy-back the Wi-Fi poll on the same thread
             micWanted = core.Cfg.UseMic;
         }
     }
@@ -372,11 +505,48 @@ public sealed class MainActivity : Activity, IHost
     }
 
     // Settings has fields, which System.Text.Json skips, so copy through a small record.
-    sealed record SavedSettings(int Region, int Sensitivity, int CloseRange, int Sound, int Border, bool RouterAlerts, bool FlockAlerts, bool UseWifi, bool UseMic, bool Night, bool Log, ulong[] Ignored)
+    sealed record SavedSettings(int Region, int Sensitivity, int CloseRange, int Sound, int Border, bool RouterAlerts, bool FlockAlerts, bool UseWifi, bool UseMic, bool Night, bool Log, bool Pair, bool Background, ulong[] Ignored)
     {
-        public static SavedSettings From(Settings c) => new((int)c.Region, c.Sensitivity, c.CloseRange, c.Sound, c.Border, c.RouterAlerts, c.FlockAlerts, c.UseWifi, c.UseMic, c.Night, c.Log, [.. c.Ignored]);
-        public Settings ToSettings() => new() { Region = (Region)Region, Sensitivity = Sensitivity, CloseRange = CloseRange, Sound = Sound, Border = Border, RouterAlerts = RouterAlerts, FlockAlerts = FlockAlerts, UseWifi = UseWifi, UseMic = UseMic, Night = Night, Log = Log, Ignored = [.. Ignored] };
+        public static SavedSettings From(Settings c) => new((int)c.Region, c.Sensitivity, c.CloseRange, c.Sound, c.Border, c.RouterAlerts, c.FlockAlerts, c.UseWifi, c.UseMic, c.Night, c.Log, c.Pair, c.Background, [.. c.Ignored]);
+        public Settings ToSettings() => new() { Region = (Region)Region, Sensitivity = Sensitivity, CloseRange = CloseRange, Sound = Sound, Border = Border, RouterAlerts = RouterAlerts, FlockAlerts = FlockAlerts, UseWifi = UseWifi, UseMic = UseMic, Night = Night, Log = Log, Pair = Pair, Background = Background, Ignored = [.. Ignored] };
     }
+}
+
+// Foreground service: keeps the app alive and unthrottled while paired or in Run-in-background mode, so
+// it keeps scanning (and, when paired, advertising) with the screen off. It holds no logic; the loop works.
+[Service(ForegroundServiceType = ForegroundService.TypeConnectedDevice | ForegroundService.TypeLocation | ForegroundService.TypeMicrophone, Exported = false)]
+public sealed class SensorService : Service
+{
+    const string Channel = "patrolsense.pairing";
+    public override IBinder? OnBind(Intent? intent) => null;
+
+    public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
+    {
+        var mgr = (NotificationManager?)GetSystemService(NotificationService);
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+            mgr?.CreateNotificationChannel(new NotificationChannel(Channel, "Background scanning", NotificationImportance.Low));
+        var tap = PendingIntent.GetActivity(this, 0, new Intent(this, typeof(MainActivity)), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+        var n = new Notification.Builder(this, Channel)
+            .SetContentTitle("PatrolSense running")!
+            .SetContentText("Scanning for nearby equipment")!
+            .SetSmallIcon(Android.Resource.Drawable.IcMenuCompass)!
+            .SetContentIntent(tap)!
+            .SetOngoing(true)!
+            .Build();
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
+        {
+            // Claim only the service types whose runtime permission is granted, or Android 14+ throws on start.
+            var type = ForegroundService.TypeConnectedDevice;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) && CheckSelfPermission(Android.Manifest.Permission.RecordAudio) == Permission.Granted) type |= ForegroundService.TypeMicrophone;
+            if (CheckSelfPermission(Android.Manifest.Permission.AccessFineLocation) == Permission.Granted) type |= ForegroundService.TypeLocation;
+            StartForeground(7, n, type);
+        }
+        else
+            StartForeground(7, n);
+        return StartCommandResult.Sticky;
+    }
+
+    public override void OnTaskRemoved(Intent? rootIntent) { StopSelf(); base.OnTaskRemoved(rootIntent); }
 }
 
 // The screen. Scales layout units to pixels, draws through Android's Canvas, and turns taps into actions.

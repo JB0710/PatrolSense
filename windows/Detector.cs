@@ -6,7 +6,7 @@ namespace PatrolSense;
 public enum State { Clear, Detected, Close }
 public enum Region { Kansas, AllUS }
 public enum Trend { Unknown, Steady, Closing, Leaving }
-public enum Vendor { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility, Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone }
+public enum Vendor { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility, Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone, Glasses, Gunshot, Alpr, Radio }
 
 public readonly record struct Match(Vendor Vendor, int Conf, bool Signal = false)
 {
@@ -27,7 +27,7 @@ public sealed class Track
     /// lasts 30 seconds. Anything sending the same message for longer isn't a trigger, so it goes back to plain Axon.
     /// </summary>
     public bool SignalActive(long now) => now - SignalLast <= 8000 && SignalLast - SignalFirst <= 40000;
-    public string Name(long now) => SignalActive(now) ? "Axon Signal" : Signatures.Name(Match.Vendor);
+    public string Name(long now) => SignalActive(now) ? "Emergency Vehicle Alert" : Signatures.Name(Match.Vendor);
     public bool IsCamera => Signatures.IsCamera(Match.Vendor);
     public string MacText => string.Join(":", Enumerable.Range(0, 6).Select(i => ((byte)(Mac >> (40 - 8 * i))).ToString("X2")));
     public Trend Trend => Hits < 5 ? Trend.Unknown : Rssi - Slow > 2.5f ? Trend.Closing : Rssi - Slow < -2.5f ? Trend.Leaving : Trend.Steady;
@@ -62,32 +62,66 @@ public static class Signatures
         [0x0023BD] = new(Vendor.DigitalAlly, 70), [0xFC019E] = new(Vendor.Vievu, 75), [0x001BBE] = new(Vendor.Icop, 70),
         [0x001C3F] = new(Vendor.IntlPolice, 75), [0x0009BC] = new(Vendor.Utility, 45), [0x0016ED] = new(Vendor.Utility, 45),
         [0x9C83BF] = new(Vendor.ProVision, 55), [0x48468D] = new(Vendor.Zepcam, 75),
-        [0x4CCC34] = new(Vendor.Motorola, 40), [0x00047D] = new(Vendor.Motorola, 40), [0x001F92] = new(Vendor.Motorola, 40),
-        [0x001885] = new(Vendor.Motorola, 40), [0x10746F] = new(Vendor.Motorola, 40), [0xB8E28C] = new(Vendor.Motorola, 40),
+        // Motorola Solutions police land-mobile radios (APX etc.); alert strongly (conf 75, fires at any sensitivity
+        // like Axon/Flock/drone). These OUIs also cover some Motorola consumer gear, so expect the odd false positive.
+        [0x4CCC34] = new(Vendor.Motorola, 75), [0x00047D] = new(Vendor.Motorola, 75), [0x001F92] = new(Vendor.Motorola, 75),
+        [0x001885] = new(Vendor.Motorola, 75), [0x10746F] = new(Vendor.Motorola, 75), [0xB8E28C] = new(Vendor.Motorola, 75),
         [0x003044] = new(Vendor.Router, 35), [0x00E01C] = new(Vendor.Router, 35), [0xB41E52] = new(Vendor.Flock, 75),
+        // Flock Safety Wi-Fi OUIs (community-confirmed via DeFlock/Flock-You field data). The camera's
+        // Wi-Fi wakes only briefly to upload, so a hit may take time; these may need field validation.
+        [0x70C94E] = new(Vendor.Flock, 65), [0x3C9180] = new(Vendor.Flock, 65), [0xD8F3BC] = new(Vendor.Flock, 65),
+        [0x145AFC] = new(Vendor.Flock, 75),   // Flock Safety OUI (Argus DB, confidence >=70). e4:aa:ea:80 is handled in Mac().
+        // Non-Flock ALPR / plate-reader vendors (Argus DB high-confidence set).
+        [0x0CBF15] = new(Vendor.Alpr, 70),    // Genetec AutoVu
+        [0x00173D] = new(Vendor.Alpr, 70),    // Neology
+        [0x0024AE] = new(Vendor.Alpr, 70),    // IDEMIA
+        [0x947BBE] = new(Vendor.Alpr, 65),    // Ubicquia (pole-mounted)
+        // Gunshot acoustic sensors (ShotSpotter / SoundThinking) - Argus DB + RFSentinel.
+        [0xD411D6] = new(Vendor.Gunshot, 75),
+        // Additional police-radio OUIs. Motorola Solutions block (Argus DB), plus Kenwood LMR.
+        [0x002437] = new(Vendor.Motorola, 75),
+        [0xE0DADC] = new(Vendor.Radio, 45),   // Kenwood land-mobile radio
+        // Drone / UAS maker OUIs (Argus DB) - catches a drone over Wi-Fi/BLE even without a Remote ID broadcast.
+        [0x882985] = new(Vendor.Drone, 60),   // DJI
+        [0x00267E] = new(Vendor.Drone, 60),   // Parrot
+        [0x381D14] = new(Vendor.Drone, 60),   // Skydio
     };
     static readonly byte[] BaseUuid = [0xFB, 0x34, 0x9B, 0x5F, 0x80, 0, 0, 0x80, 0, 0x10, 0, 0];
+    // Full 128-bit service UUIDs, stored little-endian as they arrive on-air (reverse of the printed form).
+    // Flock Safety battery service (Argus DB + RFSentinel); matching these is a strong Flock hit (conf 80).
+    static readonly byte[][] FlockUuid128 =
+    [
+        [0x6F, 0x2E, 0x17, 0xDF, 0x14, 0x18, 0xE5, 0x9F, 0xA8, 0x46, 0x32, 0x95, 0x38, 0xBB, 0xCC, 0xE8], // e8ccbb38-9532-46a8-9fe5-1814df172e6f
+        [0xF6, 0x6F, 0xA2, 0xE9, 0x7E, 0x96, 0x38, 0xA6, 0xD7, 0x42, 0xD2, 0xAD, 0xC1, 0x44, 0xC9, 0x20], // 20c944c1-add2-42d7-a638-967ee9a26ff6
+    ];
+    // Motorola Solutions push-to-talk service UUID (Argus DB + RFSentinel).
+    static readonly byte[] MotoPttUuid128 =
+        [0x8F, 0x95, 0xC0, 0x2A, 0x87, 0x0A, 0xF7, 0x95, 0x52, 0x46, 0x94, 0x83, 0x58, 0xAE, 0x20, 0x23]; // 2320ae58-8394-4652-95f7-0a872ac0958f
 
     public static bool IsCamera(Vendor v) => v is Vendor.Flock or Vendor.FlockAudio;
 
     public static string Name(Vendor v) => v switch
     {
-        Vendor.Axon => "Axon", Vendor.WatchGuard => "WatchGuard", Vendor.DigitalAlly => "Digital Ally",
-        Vendor.Motorola => "Motorola radio", Vendor.Utility => "Utility BodyWorn", Vendor.Vievu => "Vievu",
+        Vendor.Axon => "LEO Proximity", Vendor.WatchGuard => "WatchGuard", Vendor.DigitalAlly => "Digital Ally",
+        Vendor.Motorola => "Motorola Radio", Vendor.Utility => "Utility BodyWorn", Vendor.Vievu => "Vievu",
         Vendor.Icop => "ICOP dash cam", Vendor.MobileVision => "Mobile-Vision", Vendor.IntlPolice => "Intl Police Tech",
         Vendor.ProVision => "Pro-Vision", Vendor.Zepcam => "Zepcam", Vendor.Router => "Vehicle router",
-        Vendor.Flock => "Flock camera", Vendor.FlockAudio => "Flock audio sensor", Vendor.Drone => "Drone", _ => "",
+        Vendor.Flock => "Flock Camera Detected", Vendor.FlockAudio => "Flock audio sensor", Vendor.Drone => "Drone Detected",
+        Vendor.Glasses => "Recording Glasses", Vendor.Gunshot => "Gunshot Sensor", Vendor.Alpr => "ALPR Camera Detected",
+        Vendor.Radio => "Police Radio", _ => "",
     };
 
     public static Match Mac(ulong mac)
     {
         Match m = Oui.GetValueOrDefault((uint)(mac >> 24));
         if (mac >> 24 == 0x0050C2 && ((mac >> 12) & 0xFFF) is 0x6DC or 0xA4B) m = m.Or(Vendor.MobileVision, 70);
+        if (mac >> 16 == 0xE4AAEA80) m = m.Or(Vendor.Flock, 70);   // Flock Safety ALPR MAC block (Argus DB)
         return m;
     }
 
     static bool Has(byte[] d, string s) => d.AsSpan().IndexOf(Encoding.ASCII.GetBytes(s)) >= 0;
-    static bool Raven(int u) => u is >= 0x3100 and <= 0x3500 && (u & 0xFF) == 0;
+    // Flock Raven audio/gunshot service: short-form IDs 0x3000 (gunshot_detect) through 0x3500, on a 0x100 boundary.
+    static bool Raven(int u) => u is >= 0x3000 and <= 0x3500 && (u & 0xFF) == 0;
 
     static int FlockName(string s)
     {
@@ -100,7 +134,8 @@ public static class Signatures
     public static Match Ble(ulong mac, IEnumerable<(byte Type, byte[] Data)> sections)
     {
         Match m = Mac(mac);
-        bool company = false, service = false, flockCid = false, raven = false, signal = false, camera = false, drone = false;
+        bool company = false, service = false, flockCid = false, raven = false, signal = false, camera = false, drone = false,
+             glasses = false, moto = false, flockBatt = false;
         int name = 0;
         foreach (var (type, d) in sections)
         {
@@ -115,6 +150,8 @@ public static class Signatures
                 int cid = d[0] | d[1] << 8;
                 company |= cid == 0x034D;
                 flockCid |= cid == 0x09C8;
+                glasses |= cid is 0x0D53 or 0x03C2 or 0x060C;   // Ray-Ban/Luxottica, Snap, Vuzix camera glasses (RFSentinel)
+                moto |= cid == 0x04EC;                          // Motorola Solutions (RFSentinel)
             }
             if (type is 0x08 or 0x09) name = Math.Max(name, FlockName(Encoding.UTF8.GetString(d).TrimEnd('\0')));
             if (type is 0x02 or 0x03 or 0x16)
@@ -122,17 +159,27 @@ public static class Signatures
                 {
                     int u = d[k] | d[k + 1] << 8;
                     service |= u is 0xFC81 or 0xFE6B or 0xFE6C;
+                    glasses |= u == 0xFE45;                      // smart-glasses service UUID (RFSentinel)
+                    moto |= u is 0xFD8E or 0xFE04;               // Motorola Solutions (RFSentinel)
                     raven |= Raven(u);
                 }
             if (type is 0x06 or 0x07)
                 for (int k = 0; k + 16 <= d.Length; k += 16)
+                {
                     raven |= d.AsSpan(k, 12).SequenceEqual(BaseUuid) && d[k + 14] == 0 && d[k + 15] == 0 && Raven(d[k + 12] | d[k + 13] << 8);
+                    var u128 = d.AsSpan(k, 16);
+                    foreach (var fu in FlockUuid128) flockBatt |= u128.SequenceEqual(fu);
+                    moto |= u128.SequenceEqual(MotoPttUuid128);
+                }
         }
         if (company || service) m = m.Or(Vendor.Axon, company && service ? 80 : 60);
         if (name > 0) m = m.Or(Vendor.Flock, flockCid && name == 70 ? 80 : name);
         else if (flockCid) m = m.Or(Vendor.Flock, 40);
+        if (flockBatt) m = m.Or(Vendor.Flock, 80);
         if (raven) m = m.Or(Vendor.FlockAudio, 80);
         if (drone) m = m.Or(Vendor.Drone, 90);
+        if (glasses) m = m.Or(Vendor.Glasses, 70);
+        if (moto) m = m.Or(Vendor.Motorola, 75);   // BLE radio signatures (PTT UUID, company id): an actual radio, alert strongly
         if (signal && !camera) m = m.Or(Vendor.Axon, 80);
         return m with { Signal = signal && !camera && m.Vendor == Vendor.Axon };
     }

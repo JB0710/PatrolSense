@@ -15,3 +15,15 @@ android-build.ps1
 build-tmp.ps1
 android/bin/
 android/obj/
+
+# build outputs and local working files
+*.apk
+build_div/
+shots/
+windows/bin/
+windows/obj/
+windows/test_out.txt
+windows/vtest.txt
+tester/flipper_patrolsense/dist/
+tester/flipper_patrolsense/.vscode/
+tester/wifi_beacon_esp32s2/build/

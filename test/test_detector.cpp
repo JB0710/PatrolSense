@@ -75,6 +75,29 @@ int main(){
     uint8_t act[48]; memset(act,0,sizeof act); act[0]=0xD0; act[30]=0xFA;act[31]=0x0B;act[32]=0xBC;act[33]=0x0D; // NaN action frame
     CHECK(matchWifi(act,48,true,mac).vendor==Vendor::Drone);
     Detector d; Match w=matchWifi(bc,o+7,true,mac); d.observe(mac,w,-70,1); Status s=d.evaluate(2);
-    CHECK(s.state==State::Detected&&s.hasBest&&!strcmp(trackName(s.best),"Drone")); // conf 90 alerts on first hit
+    CHECK(s.state==State::Detected&&s.hasBest&&!strcmp(trackName(s.best),"Drone Detected")); // conf 90 alerts on first hit
     Blip bl[2]; CHECK(d.blips(bl,2,2)==1&&bl[0].kind==BlipKind::Drone&&bl[0].icon==BlipIcon::Drone); }
+  { // --- RFSentinel / Argus DB signature additions ---
+    const uint8_t gl1[]={3,0xFF,0x53,0x0D}; CHECK(matchBle(rnd,gl1,sizeof gl1).vendor==Vendor::Glasses && matchBle(rnd,gl1,sizeof gl1).conf==70); // Ray-Ban/Luxottica company ID
+    const uint8_t gl2[]={3,0xFF,0xC2,0x03}; CHECK(matchBle(rnd,gl2,sizeof gl2).vendor==Vendor::Glasses);                  // Snap
+    const uint8_t gl3[]={3,0x03,0x45,0xFE}; CHECK(matchBle(rnd,gl3,sizeof gl3).vendor==Vendor::Glasses);                  // service UUID 0xFE45
+    const uint8_t mo1[]={3,0xFF,0xEC,0x04}; CHECK(matchBle(rnd,mo1,sizeof mo1).vendor==Vendor::Motorola && matchBle(rnd,mo1,sizeof mo1).conf==75); // Moto company ID (radio: alerts strongly)
+    { const uint8_t mm[6]={0x4C,0xCC,0x34,1,2,3}; Detector dm; Match mmm=matchMac(mm); dm.observe(mm,mmm,-70,1000); dm.observe(mm,mmm,-70,1300); CHECK(dm.evaluate(1300).state==State::Detected); } // Motorola now alerts
+    const uint8_t mo2[]={3,0x03,0x8E,0xFD}; CHECK(matchBle(rnd,mo2,sizeof mo2).vendor==Vendor::Motorola);                 // Moto UUID 0xFD8E
+    const uint8_t mp[]={17,0x06,0x8F,0x95,0xC0,0x2A,0x87,0x0A,0xF7,0x95,0x52,0x46,0x94,0x83,0x58,0xAE,0x20,0x23}; CHECK(matchBle(rnd,mp,sizeof mp).vendor==Vendor::Motorola); // PTT 128-bit
+    const uint8_t fb[]={17,0x06,0x6F,0x2E,0x17,0xDF,0x14,0x18,0xE5,0x9F,0xA8,0x46,0x32,0x95,0x38,0xBB,0xCC,0xE8}; CHECK(matchBle(rnd,fb,sizeof fb).vendor==Vendor::Flock && matchBle(rnd,fb,sizeof fb).conf==80); // Flock battery UUID
+    uint8_t g30[18]={17,7,0xFB,0x34,0x9B,0x5F,0x80,0,0,0x80,0,0x10,0,0,0x00,0x30,0,0}; CHECK(matchBle(rnd,g30,18).vendor==Vendor::FlockAudio); // Flock gunshot 0x3000
+    const uint8_t gs[6]={0xD4,0x11,0xD6,1,2,3}; CHECK(matchMac(gs).vendor==Vendor::Gunshot);                              // ShotSpotter
+    const uint8_t al[6]={0x0C,0xBF,0x15,1,2,3}; CHECK(matchMac(al).vendor==Vendor::Alpr && matchMac(al).conf==70);        // Genetec ALPR
+    const uint8_t al2[6]={0x00,0x17,0x3D,1,2,3}; CHECK(matchMac(al2).vendor==Vendor::Alpr);                              // Neology
+    const uint8_t fn[6]={0x14,0x5A,0xFC,1,2,3}; CHECK(matchMac(fn).vendor==Vendor::Flock);                               // new Flock OUI
+    const uint8_t fco[6]={0x70,0xC9,0x4E,1,2,3}; CHECK(matchMac(fco).vendor==Vendor::Flock);                             // community Flock OUI
+    const uint8_t fmb[6]={0xE4,0xAA,0xEA,0x80,1,2}; CHECK(matchMac(fmb).vendor==Vendor::Flock && matchMac(fmb).conf==70); // Flock MAC block
+    const uint8_t fmb2[6]={0xE4,0xAA,0xEA,0x90,1,2}; CHECK(!matchMac(fmb2));                                             // wrong 4th byte
+    const uint8_t kw[6]={0xE0,0xDA,0xDC,1,2,3}; CHECK(matchMac(kw).vendor==Vendor::Radio);                               // Kenwood
+    const uint8_t mo3[6]={0x00,0x24,0x37,1,2,3}; CHECK(matchMac(mo3).vendor==Vendor::Motorola);                          // new Moto OUI
+    const uint8_t dj[6]={0x88,0x29,0x85,1,2,3}; CHECK(matchMac(dj).vendor==Vendor::Drone);                               // DJI
+    const uint8_t pa[6]={0x00,0x26,0x7E,1,2,3}; CHECK(matchMac(pa).vendor==Vendor::Drone);                               // Parrot
+    CHECK(!strcmp(vendorName(Vendor::Glasses),"Recording Glasses")); CHECK(!strcmp(vendorName(Vendor::Gunshot),"Gunshot Sensor"));
+    CHECK(!strcmp(vendorName(Vendor::Alpr),"ALPR Camera Detected")); CHECK(!strcmp(vendorName(Vendor::Radio),"Police Radio")); }
   printf("%d checks, %d failed\n",n,fails); return fails!=0; }

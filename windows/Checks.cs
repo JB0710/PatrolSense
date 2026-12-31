@@ -29,6 +29,29 @@ static class Checks
         Check(Ble(N("FS Ext Battery")).Conf == 80); Check(Ble(N("Penguin-0123456789")).Conf == 70); Check(Ble(N("Penguin-0123456789"), S(0xFF, 0xC8, 9)).Conf == 80);
         Check(Ble(N("FS-9A3F10")).Conf == 70); Check(!Ble(N("FS-Speaker")).Found); Check(!Ble(N("Penguin-Lamp")).Found); Check(Ble(N("Lamp"), S(0xFF, 0xC8, 9)).Conf == 40); Check(Ble(N("Flock X")).Conf == 55);
         Check(Ble(S(7, 0xFB, 0x34, 0x9B, 0x5F, 0x80, 0, 0, 0x80, 0, 0x10, 0, 0, 0, 0x31, 0, 0)).Vendor == Vendor.FlockAudio);
+        // --- RFSentinel / Argus DB signature additions ---
+        Check(Ble(S(0xFF, 0x53, 0x0D)) is { Vendor: Vendor.Glasses, Conf: 70 });                 // Ray-Ban/Luxottica company ID
+        Check(Ble(S(0xFF, 0xC2, 0x03)).Vendor == Vendor.Glasses); Check(Ble(S(0xFF, 0x0C, 0x06)).Vendor == Vendor.Glasses);
+        Check(Ble(S(0x03, 0x45, 0xFE)).Vendor == Vendor.Glasses);                                 // smart-glasses service UUID 0xFE45
+        Check(Ble(S(0xFF, 0xEC, 0x04)) is { Vendor: Vendor.Motorola, Conf: 75 });                 // Motorola Solutions company ID (radio: alerts strongly)
+        Check(Ble(S(0x03, 0x8E, 0xFD)).Vendor == Vendor.Motorola); Check(Ble(S(0x03, 0x04, 0xFE)).Vendor == Vendor.Motorola);
+        Check(Ble(S(0x06, 0x8F, 0x95, 0xC0, 0x2A, 0x87, 0x0A, 0xF7, 0x95, 0x52, 0x46, 0x94, 0x83, 0x58, 0xAE, 0x20, 0x23)).Vendor == Vendor.Motorola); // PTT 128-bit
+        Check(Ble(S(0x06, 0x6F, 0x2E, 0x17, 0xDF, 0x14, 0x18, 0xE5, 0x9F, 0xA8, 0x46, 0x32, 0x95, 0x38, 0xBB, 0xCC, 0xE8)) is { Vendor: Vendor.Flock, Conf: 80 }); // Flock battery UUID
+        Check(Ble(S(0x06, 0xF6, 0x6F, 0xA2, 0xE9, 0x7E, 0x96, 0x38, 0xA6, 0xD7, 0x42, 0xD2, 0xAD, 0xC1, 0x44, 0xC9, 0x20)).Vendor == Vendor.Flock);
+        Check(Ble(S(6, 0xFB, 0x34, 0x9B, 0x5F, 0x80, 0, 0, 0x80, 0, 0x10, 0, 0, 0, 0x30, 0, 0)).Vendor == Vendor.FlockAudio); // Flock gunshot 0x3000
+        Check(Signatures.Mac(0xD411D6000000).Vendor == Vendor.Gunshot);                          // ShotSpotter / SoundThinking
+        Check(Signatures.Mac(0x0CBF15000000) is { Vendor: Vendor.Alpr, Conf: 70 });              // Genetec ALPR
+        Check(Signatures.Mac(0x00173D000000).Vendor == Vendor.Alpr); Check(Signatures.Mac(0x0024AE000000).Vendor == Vendor.Alpr);
+        Check(Signatures.Mac(0x145AFC000000).Vendor == Vendor.Flock);                            // new Flock OUI
+        Check(Signatures.Mac(0xE4AAEA801234) is { Vendor: Vendor.Flock, Conf: 70 }); Check(!Signatures.Mac(0xE4AAEA901234).Found); // Flock MAC block
+        Check(Signatures.Mac(0xE0DADC000000).Vendor == Vendor.Radio);                            // Kenwood LMR
+        Check(Signatures.Mac(0x002437000000).Vendor == Vendor.Motorola);                         // new Motorola OUI
+        Check(Signatures.Mac(0x882985000000).Vendor == Vendor.Drone); Check(Signatures.Mac(0x00267E000000).Vendor == Vendor.Drone);
+        Check(Signatures.Name(Vendor.Glasses) == "Recording Glasses"); Check(Signatures.Name(Vendor.Gunshot) == "Gunshot Sensor");
+        Check(Signatures.Name(Vendor.Alpr) == "ALPR Camera Detected"); Check(Signatures.Name(Vendor.Radio) == "Police Radio");
+        { var md = new Detector(new Settings()); ulong mm = 0x4CCC34010203;   // Motorola radio now alerts (conf 60) after two sightings
+          md.Observe(mm, Signatures.Mac(mm), -70, "", 1000); md.Observe(mm, Signatures.Mac(mm), -70, "", 1300);
+          Check(md.Evaluate(1300).State == State.Detected); }
         var r = new Random(1);
         for (int i = 0; i < 50000; i++) { var b = new byte[r.Next(40)]; r.NextBytes(b); Ble(((byte)r.Next(256), b), ((byte)r.Next(1, 23), b)); }
 
@@ -55,7 +78,7 @@ static class Checks
         Match sm = Ble(S(0x16, sig)); Check(sm is { Vendor: Vendor.Axon, Conf: 80, Signal: true });
         Check(!Ble(S(0x16, sig[..25])).Signal); Check(!Ble(S(0x16, [0x6B, 0xFE, .. sig[2..]])).Signal); Check(!Ble(S(0x16, [0x6C, 0xFE, .. "BWCDEVICE"u8, .. new byte[15]])).Signal); Check(!Ble(S(0xFF, 0x4D, 3, 1, 2)).Signal);
         c = new Settings(); d = new Detector(c);
-        d.Observe(rnd, sm, -80, "", 1000); Check(d.Evaluate(1001) is { State: State.Detected, Signal: true } && d.List(1001)[0].Name(1001) == "Axon Signal");
+        d.Observe(rnd, sm, -80, "", 1000); Check(d.Evaluate(1001) is { State: State.Detected, Signal: true } && d.List(1001)[0].Name(1001) == "Emergency Vehicle Alert");
         d.Observe(ax, Signatures.Mac(ax), -50, "", 1002); d.Observe(ax, Signatures.Mac(ax), -50, "", 1003); Check(d.Evaluate(1004) is { State: State.Close, Signal: true } q && q.Best!.Mac == rnd);
         Check(!d.Evaluate(9500).Signal);
         d.Reset(); t = 5000; for (; t <= 35000; t += 500) { d.Observe(rnd, sm, -80, "", t); Check(d.Evaluate(t).Signal); }

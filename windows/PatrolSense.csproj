@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PatrolSense</RootNamespace>
     <AssemblyName>PatrolSense</AssemblyName>
-    <Version>1.3.1</Version>
+    <Version>1.4.4</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -21,5 +21,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="icon.ico"/>
+    <Resource Include="icons\officer.png"/>
+    <Resource Include="icons\police_car.png"/>
+    <Resource Include="icons\camera.png"/>
+    <Resource Include="icons\drone.png"/>
+    <Resource Include="icons\bodycam.png"/>
   </ItemGroup>
 </Project>

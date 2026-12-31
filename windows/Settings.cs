@@ -16,6 +16,7 @@ public sealed class Settings
     public int Border { get; set; } = 1;           // 0 off, 1 status colors, 2 red and blue
     public bool Night { get; set; }
     public bool Log { get; set; }
+    public bool Pair { get; set; }                 // broadcast status + siren + time to the ESP32-DIV board
     public HashSet<ulong> Ignored { get; set; } = [];
 
     /// <summary>Beside the program when that folder is writable, so it stays portable.</summary>

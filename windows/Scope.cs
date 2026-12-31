@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace PatrolSense;
 
@@ -29,6 +30,22 @@ public sealed class Scope : FrameworkElement
     static Color ColorOf(Track t, bool alerts, bool close) =>
         !alerts ? Color.FromRgb(150, 170, 190) : t.IsCamera ? Color.FromRgb(196, 134, 255)
         : t.Match.Vendor == Vendor.Drone ? Color.FromRgb(64, 160, 255) : close ? Color.FromRgb(255, 70, 80) : Color.FromRgb(255, 184, 28);
+
+    // High-res blip artwork, embedded in the exe. Same mapping as the ESP32-DIV: camera, car (Axon
+    // Signal / emergency vehicle), drone, else officer.
+    static ImageSource Icon(string name)
+    {
+        var bi = new BitmapImage();
+        bi.BeginInit();
+        bi.UriSource = new Uri($"pack://application:,,,/icons/{name}.png");
+        bi.CacheOption = BitmapCacheOption.OnLoad;
+        bi.EndInit();
+        bi.Freeze();
+        return bi;
+    }
+    static readonly ImageSource IcoOfficer = Icon("officer"), IcoCar = Icon("police_car"), IcoCamera = Icon("camera"), IcoDrone = Icon("drone");
+    static ImageSource IconFor(Track t, long now) =>
+        t.IsCamera ? IcoCamera : t.Match.Vendor == Vendor.Drone ? IcoDrone : t.SignalActive(now) ? IcoCar : IcoOfficer;
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -69,9 +86,14 @@ public sealed class Scope : FrameworkElement
             double s = alerts ? 13 : 7;
             var halo = new RadialGradientBrush(Color.FromArgb((byte)(150 * glow), k.R, k.G, k.B), Color.FromArgb(0, k.R, k.G, k.B));
             if (alerts) dc.DrawEllipse(halo, null, p, s * 3.2, s * 3.2);
-            var fill = new SolidColorBrush(Color.FromArgb((byte)(255 * glow), k.R, k.G, k.B));
-            if (t.IsCamera) dc.DrawRoundedRectangle(fill, null, new Rect(p.X - s, p.Y - s, 2 * s, 2 * s), 4, 4);
-            else dc.DrawEllipse(fill, null, p, s, s);
+            if (alerts)
+            {
+                double h = s * 1.3;                       // the halo (tinted by proximity) sits behind the icon
+                dc.PushOpacity(glow);
+                dc.DrawImage(IconFor(t, (long)Time), new Rect(p.X - h, p.Y - h, 2 * h, 2 * h));
+                dc.Pop();
+            }
+            else dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(255 * glow), k.R, k.G, k.B)), null, p, s, s);
             if (close && alerts)
             {
                 double pulse = Time % 900 / 900;

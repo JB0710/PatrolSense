@@ -18,21 +18,25 @@ void logInit() {
 #endif
 }
 
+// Logging must never block. When a serial port is open but nobody is reading it (e.g. the board is
+// plugged into a PC with no terminal attached), its TX buffer fills and a plain print()/flush()
+// stalls until the host drains it - which never happens - freezing the whole device. So we write
+// only what each port can take right now and drop the rest; diagnostics are best-effort, not vital.
 void logf_(const char* fmt, ...) {
   char line[200];
   va_list args;
   va_start(args, fmt);
-  vsnprintf(line, sizeof line, fmt, args);
+  int n = vsnprintf(line, sizeof line, fmt, args);
   va_end(args);
-  Serial.print(line);
+  if (n <= 0) return;
+  if (n > (int)sizeof line - 1) n = sizeof line - 1;
+  if (Serial.availableForWrite() >= n) Serial.write((const uint8_t*)line, n);
 #if defined(BOARD_DIV_V2) && !defined(PS_EMULATOR)
-  USBSerial.print(line);
+  if (USBSerial && USBSerial.availableForWrite() >= n) USBSerial.write((const uint8_t*)line, n);
 #endif
 }
 
 void logFlush_() {
-  Serial.flush();
-#if defined(BOARD_DIV_V2) && !defined(PS_EMULATOR)
-  USBSerial.flush();
-#endif
+  // Intentionally empty: flush() waits for the host to drain the buffer, which hangs the device when
+  // the port is open but unread. Writes drain on their own whenever a reader is actually present.
 }

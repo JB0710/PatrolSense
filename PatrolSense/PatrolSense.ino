@@ -11,9 +11,10 @@
 #include "settings.h"
 #include "sdlog.h"
 #include "battery.h"
+#include "clock.h"
 #include "ui.h"
 
-#define PS_VERSION "1.6.0"
+#define PS_VERSION "1.7.7"
 
 TFT_eSPI tft;
 static ps::Detector detector;
@@ -149,14 +150,14 @@ static void runDemo(uint32_t now) {
   uint32_t t = (now - demoStart) % 66000;
   if (t > 41000 && t < 51000) {
     static const uint8_t cam[6] = {0xB4, 0x1E, 0x52, 0xDE, 0x40, 0x02};
-    detector.observe(cam, ps::matchMac(cam), (int)(-58 - 30 * fabsf((float)t - 46000) / 5000), now);
+    detector.observe(cam, ps::matchMac(cam), (int)(-58 - 30 * fabsf((float)t - 46000) / 5000), now, ps::Band::Wifi);
   }
   if (t < 3000 || t > 27000) return;
   static const uint8_t mac[6] = {0x00, 0x25, 0xDF, 0xDE, 0x40, 0x01};
   float off = fabsf((float)t - 15000) / 12000;     // 0 when closest, 1 when far
   ps::Match m = ps::matchMac(mac);
   m.signal = t > 9000 && t < 21000;                // the light bar comes on partway
-  detector.observe(mac, m, (int)(-48 - 44 * off), now);
+  detector.observe(mac, m, (int)(-48 - 44 * off), now, ps::Band::Ble);
 }
 
 #ifdef PS_EMULATOR
@@ -201,9 +202,12 @@ void loop() {
   radioLoop(now);
   Sighting s;
   for (int i = 0; i < 48 && radioNext(s); i++)
-    if (!demo) detector.observe(s.mac, s.match, s.rssi, now);
+    if (!demo) detector.observe(s.mac, s.match, s.rssi, now, s.band);
   if (demo) runDemo(now);
   handleInput(now);
+
+  uint8_t phone;
+  bool phoneSiren = radioPhone(phone, now) && (phone & 16);   // relay a siren the phone's mic heard
 
   static uint32_t frame;
   static ps::State last = ps::State::Clear;
@@ -237,7 +241,7 @@ void loop() {
         heardAt = now;
       }
       View v = {status, detector.cfg.region, muted, settings.volume == 0 || PIN_BUZZER < 0, demo, logging, settings.logSd && !logging, battery(), heard, detector.list(all, ps::Detector::kTracks, now),
-                status.hasBest ? ps::adjustedConf(status.best.match, detector.cfg) : status.hasCamera ? status.camera.match.conf : (uint8_t)0};
+                status.hasBest ? ps::adjustedConf(status.best.match, detector.cfg) : status.hasCamera ? status.camera.match.conf : (uint8_t)0, phoneSiren};
       uiMain(tft, v, full);
     } else if (screen == Screen::List) {
       static uint32_t listAt;
@@ -270,6 +274,6 @@ void loop() {
     blips.count = detector.blips(blips.at, ps::Detector::kTracks, now);
     uiScope(tft, blips, now);
   }
-  alertsLoop(now, status, muted);
+  alertsLoop(now, status, muted, phoneSiren);
   delay(2);
 }

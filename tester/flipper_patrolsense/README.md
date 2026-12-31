@@ -15,7 +15,8 @@ it floods nothing, connects to nothing, and only mimics the three devices below.
 | Axon body camera   | `Axon` (~80%)         | Manufacturer 0x034D + service UUID 0xFE6C             |
 | Axon Signal        | `AXON SIGNAL` banner  | Service Data 0xFE6C, 24-byte message                  |
 | Flock camera       | `Flock camera`        | Name `Penguin-…` + manufacturer 0x09C8                |
-| Cycle all          | each in turn          | Rotates the three every 6 seconds, hands-free         |
+| Drone (Remote ID)  | `Drone`               | Service Data 0xFFFA + ODID app code 0x0D (ASTM F3411) |
+| Cycle all          | each in turn          | Rotates the four every 6 seconds, hands-free          |
 
 The Flipper main unit has **no Wi-Fi radio**, so the Wi-Fi SSID beacons stay on the
 ESP32-S2 Wi-Fi board — use `../wifi_beacon_esp32s2` there.

@@ -14,6 +14,7 @@
 //   1. Axon body camera   -> "Axon", about 80% match
 //   2. Axon Signal         -> "AXON SIGNAL" banner (a light bar or other trigger)
 //   3. Flock camera        -> "Flock camera"
+//   4. Drone (Remote ID)   -> "Drone"
 // Turn the tester off when you are done.
 
 #include <BLEDevice.h>
@@ -49,6 +50,19 @@ static void flockCamera() {
   adv->setAdvertisementData(d);
 }
 
+static void drone() {
+  BLEAdvertisementData d;
+  d.setFlags(0x06);
+  // Service data under UUID 0xFFFA, starting with the ODID app code 0x0D: a drone Remote ID broadcast.
+  std::string payload;
+  payload += (char)0x0D;                            // ODID application code
+  payload += (char)0x00;                            // Basic ID message header (type 0, version 0)
+  payload += (char)0x02;                            // UA type
+  payload += "1596F4T1234567";                      // a sample serial number
+  d.setServiceData(BLEUUID((uint16_t)0xFFFA), payload);
+  adv->setAdvertisementData(d);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(300);
@@ -61,7 +75,7 @@ void setup() {
 
 void loop() {
   static const struct { const char* name; void (*set)(); } modes[] = {
-    {"Axon body camera", axonCamera}, {"Axon Signal", axonSignal}, {"Flock camera", flockCamera},
+    {"Axon body camera", axonCamera}, {"Axon Signal", axonSignal}, {"Flock camera", flockCamera}, {"Drone (Remote ID)", drone},
   };
   for (auto& m : modes) {
     adv->stop();

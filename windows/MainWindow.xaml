@@ -3,7 +3,7 @@
   <Grid x:Name="Root" Background="{StaticResource Bg}">
     <Viewbox Margin="27" Stretch="Uniform">
       <Grid x:Name="Stage" Width="1280" Height="790">
-        <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="98"/><RowDefinition/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition x:Name="BannerRow" Height="98"/><RowDefinition/></Grid.RowDefinitions>
 
         <DockPanel LastChildFill="False">
           <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">

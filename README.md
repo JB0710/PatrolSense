@@ -8,6 +8,14 @@ It can also flag Flock license plate cameras and drones that broadcast Remote ID
 
 ![The Radar tab when clear, near a Flock camera, with a signal, up close and with Axon Signal, and the List tab](docs/screens.png)
 
+## New in 1.7.0
+
+- **Companion link.** Pair the Android or Windows app with the board and it relays what only the app can hear — a **siren** caught by the phone or PC microphone — to the ESP32-DIV, which beeps, shows a red **SIREN** banner and runs its lights. The app also sets the board's **clock** over the link, so the SD log can use real local time. The board stays listen-only: the link is one way, app to board, and the board still transmits nothing. Turn it on with **Pair with board** in the app's Setup.
+- **Run in the background (Android).** A new setting keeps the phone scanning and relaying with the screen off or another app in front, using a foreground service. Grant "Allow all the time" location and the microphone when asked.
+- **Cleaner board display.** The alert banner moved to the bottom so the radar scope is always fully visible, and it names the device in range (LEO Proximity, Emergency Vehicle, Flock Camera, Drone Detected, …) to match the apps. A small **WI-FI / BLUETOOTH** label shows which radio heard a detection. The LED bar is now a faster single-dot chase. The on-screen Mute/Ignore buttons were removed; the center button still mutes.
+- **Matching app banners.** The Windows and Android alert banners now name the device the same way as the board, and the Windows radar uses the same detailed blip artwork (officer, car, camera, drone). The Windows app also drops the green Clear banner when nothing is in range, enlarging the scope.
+- **Flipper Wi-Fi tester** now starts idle and transmits only the beacon you select, so each detection method can be tested on its own.
+
 ## New in 1.6.0
 
 - **Drone detection.** Decodes drone Remote ID (ASTM F3411) — the identification beacon that nearly all current drones are required to broadcast. A drone shows as its own blip with a distinct alert, and the readout names it. The ESP32 reads it over **both Bluetooth and Wi-Fi**; the Windows and Android apps read it over **Bluetooth only**, because stock phones and the Windows scan API don't expose the drone data in Wi-Fi beacons. Older or deliberately non-compliant drones that don't broadcast won't show.
@@ -33,8 +41,8 @@ It picks the v1 or v2 firmware by itself. If the board doesn't answer, hold BOOT
 |---|---|---|---|
 | Clear | Green | Off | None |
 | Flock nearby | Violet | Steady white | One two-note chime |
-| Signal detected | Amber | Red and blue, brighter and quicker as it gets stronger | Beeps, faster as it gets stronger |
-| Close proximity | Red | Red and blue at their brightest | Rapid beeps |
+| Signal detected | Amber | Red and blue single-dot chase, faster as it gets stronger | Beeps, faster as it gets stronger |
+| Close proximity | Red | Red and blue chase at its fastest | Rapid beeps |
 | Axon Signal | Amber, or red when close | Same as above | Same as above |
 
 **The scope.** Each dot is one device. Closer to the center means a stronger signal. **Its position around the circle is not a direction**, because the board can't sense where a signal comes from. Amber and red dots are police equipment, violet squares are Flock devices, a drone icon marks a Remote ID broadcast, and small grey dots are weak matches.
@@ -51,7 +59,7 @@ Keep the LEDs out of view from outside the car. Red and blue flashing lights can
 | Center | Mute until the signal clears | Ignore the chosen device from now on | Change the setting |
 | Up, Down | | Choose a device | Choose a setting |
 
-Everything also works by touch, including the MUTE and IGNORE buttons on the Radar tab. **Clear ignored** in Setup undoes every ignore. Turn on **Demo** in Setup to see a full approach without a real signal.
+Everything also works by touch for switching tabs and on the List and Setup screens. The Radar tab no longer has on-screen Mute/Ignore buttons; the center button mutes. **Clear ignored** in Setup undoes every ignore. Turn on **Demo** in Setup to see a full approach without a real signal.
 
 v1 boards have no buzzer or LEDs, and logging is v2 only.
 
@@ -87,6 +95,7 @@ It runs full screen, and the outer edge flashes during an alert. Close it with t
 - **Bluetooth** does most of the work. Some Rugged 12 tablets are sold without it.
 - **Wi-Fi** needs Location turned on in Windows, and only sees access points. Unlike the ESP32 version it isn't fully silent: Windows sends ordinary Wi-Fi scan requests. Turn it off in Setup if that matters.
 - **Siren listening** uses the microphone. Sound is examined as it arrives and is never saved or sent. It knows the wail and the yelp. It does not look for two-tone (hi-lo) horns or the short phaser sound, and it can't tell direction or distance.
+- **Pair with board** broadcasts the PC's status — a siren it hears, plus the time — to a nearby ESP32-DIV over Bluetooth, so the board can alert on a siren it has no microphone for. The PC otherwise stays listen-only.
 
 In a test on the public [ESC-50](https://github.com/karolpiczak/ESC-50) recordings, siren listening caught 12 of 15 emergency vehicle sirens and wrongly reported 8 of 1,960 other five-second clips (cows, a cat, alarm clocks, a knock, a vacuum cleaner). Its limits were tuned on those same recordings, so expect worse on the road. It has not been tested in a moving car. Closed windows and road noise shorten its reach a lot, and music, films, car alarms and sirens on the radio can set it off. **Use your mirrors and ears first.**
 
@@ -103,6 +112,12 @@ asks for these on first run; it never looks up, stores or sends your location, a
 sound is examined as it arrives and never saved. Allow each in Android Settings if you skipped
 it. It keeps the screen on and runs full screen; close it with the **Exit** button (it asks
 once to confirm). Everything else works the same as on Windows, including the demo and the log.
+
+**Pair with board** and **Run in background** are in Setup. Pairing relays a siren the phone
+hears, plus the time, to a nearby ESP32-DIV over Bluetooth, so the board can alert and show it.
+Run in background keeps the phone scanning and relaying with the screen off or another app in
+front; it shows an ongoing notification and asks for "Allow all the time" location. With both
+off, the app stops scanning shortly after it leaves the foreground, to save battery.
 
 Minimum Android 8.0. The same caveats apply: closed windows and road noise shorten siren
 range, and **Clear never means no police are nearby.**

@@ -19,7 +19,7 @@ public interface IDraw
 
 public sealed class Ui(Core core)
 {
-    public const string Version = "1.1.1";
+    public const string Version = "1.3.0";
     public enum Page { Radar, List, Setup, Kansas }
     public Page Current = Page.Radar;
 
@@ -118,6 +118,7 @@ public sealed class Ui(Core core)
         Right("Wi-Fi", core.Host.WifiOn ? Cyan : core.Cfg.UseWifi ? Amber : Grey, 13);
         Right("BT", core.Host.BluetoothOn ? Cyan : 0xFFFF5A64, 13);
         Right("Mic", core.Host.MicOn ? Cyan : core.Cfg.UseMic ? Amber : Grey, 13);
+        if (core.Cfg.Pair) Right("Pair", core.Paired ? Cyan : Amber, 13);   // cyan once the board is in range
         string name = core.Demo ? "DEMO" : "PatrolSense";
         g.Text(name, x, mid, 18, core.Demo ? Amber : Ink, Align.Left, true);
 
@@ -136,11 +137,12 @@ public sealed class Ui(Core core)
     float Banner(float x, float y, float w, float h)
     {
         string title = core.Title;
-        bool idle = !core.Alerting && title != "CLEAR";
+        if (title == "") return y;                           // clear and listening: no banner shown
+        bool idle = !core.Alerting;
         uint ink = core.Siren == SirenKind.None && core.Status.State == State.Detected ? Bg : Ink;
-        string note = core.Siren != SirenKind.None ? "Check your mirrors" : core.Status.Signal ? "Lights may be on" : idle ? core.Host.BluetoothNote : core.Alerting ? "" : "Nothing heard. That doesn't mean no police are near.";
+        string note = core.Siren != SirenKind.None ? "Check your mirrors" : core.Status.Signal ? "Lights may be on" : idle ? core.Host.BluetoothNote : "";
         g.Box(x, y, w, h, 12, idle ? Grey : StateColor());
-        g.Text(title, x + w / 2, note == "" ? y + h / 2 : y + h * 0.38f, h * 0.42f, ink, Align.Center, true);
+        g.Text(Fit(title, w - 20, h * 0.42f, true), x + w / 2, note == "" ? y + h / 2 : y + h * 0.38f, h * 0.42f, ink, Align.Center, true);
         if (note != "") g.Text(Fit(note, w - 20, 12.5f), x + w / 2, y + h * 0.8f, 12.5f, ink, Align.Center);
         return y + h + 8;
     }
@@ -264,9 +266,12 @@ public sealed class Ui(Core core)
             ("Close range", new[] { "Near", "Normal", "Far" }[c.CloseRange], () => c.CloseRange = (c.CloseRange + 1) % 3),
             ("Flock cameras", OnOff(c.FlockAlerts), () => c.FlockAlerts = !c.FlockAlerts),
             ("Router alerts", OnOff(c.RouterAlerts), () => c.RouterAlerts = !c.RouterAlerts),
+            ("Pair with board", OnOff(c.Pair), () => c.Pair = !c.Pair),
+            ("Run in background", OnOff(c.Background), () => c.Background = !c.Background),
             ("Bluetooth", host.BluetoothNote, () => host.Fix("bluetooth")),
             ("Wi-Fi scan", c.UseWifi ? host.WifiNote : "Off", () => { if (!c.UseWifi || !host.Fix("wifi")) c.UseWifi = !c.UseWifi; }),
             ("Siren listening", c.UseMic ? host.MicNote : "Off", () => { if (!c.UseMic || !host.Fix("mic")) c.UseMic = !c.UseMic; }),
+            ("RTL-SDR", host.RtlSdrNote, () => host.CheckRtlSdr()),
             ("Sound", new[] { "Off", "Low", "High" }[c.Sound], () => { c.Sound = (c.Sound + 1) % 3; host.Play(Tone.Beep, c.Sound); }),
             ("Flashing border", new[] { "Off", "Alert color", "Red and blue" }[c.Border], () => c.Border = (c.Border + 1) % 3),
             ("Screen", c.Night ? "Night" : "Day", () => c.Night = !c.Night),

@@ -15,10 +15,11 @@ const Oui kOui[] = {
   {{0x00,0x1C,0x3F}, Vendor::IntlPolice, 75},  {{0x00,0x09,0xBC}, Vendor::Utility, 45},
   {{0x00,0x16,0xED}, Vendor::Utility, 45},     {{0x9C,0x83,0xBF}, Vendor::ProVision, 55},
   {{0x48,0x46,0x8D}, Vendor::Zepcam, 75},
-  // Motorola Solutions also makes business radios, so these stay weak.
-  {{0x4C,0xCC,0x34}, Vendor::Motorola, 40},    {{0x00,0x04,0x7D}, Vendor::Motorola, 40},
-  {{0x00,0x1F,0x92}, Vendor::Motorola, 40},    {{0x00,0x18,0x85}, Vendor::Motorola, 40},
-  {{0x10,0x74,0x6F}, Vendor::Motorola, 40},    {{0xB8,0xE2,0x8C}, Vendor::Motorola, 40},
+  // Motorola Solutions police land-mobile radios (APX etc.); alert strongly (conf 75 - fires at any sensitivity,
+  // like Axon/Flock/drone). These OUIs also cover some Motorola consumer gear, so expect the odd false positive.
+  {{0x4C,0xCC,0x34}, Vendor::Motorola, 75},    {{0x00,0x04,0x7D}, Vendor::Motorola, 75},
+  {{0x00,0x1F,0x92}, Vendor::Motorola, 75},    {{0x00,0x18,0x85}, Vendor::Motorola, 75},
+  {{0x10,0x74,0x6F}, Vendor::Motorola, 75},    {{0xB8,0xE2,0x8C}, Vendor::Motorola, 75},
   // In-vehicle routers (Cradlepoint, Sierra Wireless, Peplink/Pepwave): common in patrol
   // cars, but also buses, RVs and shops, so they stay weak and need Router alerts on.
   {{0x00,0x30,0x44}, Vendor::Router, 35},      {{0x00,0xE0,0x1C}, Vendor::Router, 35},
@@ -31,7 +32,28 @@ const Oui kOui[] = {
   // Flock's own block. The Lite-On and Silicon Labs blocks its parts also use are
   // left out because laptops and smart plugs share them.
   {{0xB4,0x1E,0x52}, Vendor::Flock, 75},
+  // Flock Wi-Fi OUIs (community-confirmed via DeFlock/Flock-You). The camera's Wi-Fi wakes
+  // only briefly to upload, so a hit may take time; these may need field validation.
+  {{0x70,0xC9,0x4E}, Vendor::Flock, 65},       {{0x3C,0x91,0x80}, Vendor::Flock, 65},
+  {{0xD8,0xF3,0xBC}, Vendor::Flock, 65},       {{0x14,0x5A,0xFC}, Vendor::Flock, 75},   // (Argus DB; e4:aa:ea:80 handled in matchMac)
+  // Non-Flock ALPR / plate-reader vendors (Argus DB high-confidence set).
+  {{0x0C,0xBF,0x15}, Vendor::Alpr, 70},        {{0x00,0x17,0x3D}, Vendor::Alpr, 70},     // Genetec AutoVu, Neology
+  {{0x00,0x24,0xAE}, Vendor::Alpr, 70},        {{0x94,0x7B,0xBE}, Vendor::Alpr, 65},     // IDEMIA, Ubicquia
+  // Gunshot acoustic sensors (ShotSpotter / SoundThinking) - Argus DB + RFSentinel.
+  {{0xD4,0x11,0xD6}, Vendor::Gunshot, 75},
+  // More police radio: Motorola Solutions block (Argus DB), plus Kenwood LMR.
+  {{0x00,0x24,0x37}, Vendor::Motorola, 75},    {{0xE0,0xDA,0xDC}, Vendor::Radio, 45},
+  // Drone / UAS maker OUIs (Argus DB) - catches a drone over Wi-Fi/BLE even without a Remote ID broadcast.
+  {{0x88,0x29,0x85}, Vendor::Drone, 60},       {{0x00,0x26,0x7E}, Vendor::Drone, 60},    // DJI, Parrot
+  {{0x38,0x1D,0x14}, Vendor::Drone, 60},                                                 // Skydio
 };
+// Full 128-bit service UUIDs, stored little-endian as they arrive on-air (reverse of the printed form).
+const uint8_t kFlockUuid128[][16] = {
+  {0x6F,0x2E,0x17,0xDF,0x14,0x18,0xE5,0x9F,0xA8,0x46,0x32,0x95,0x38,0xBB,0xCC,0xE8}, // e8ccbb38-9532-46a8-9fe5-1814df172e6f
+  {0xF6,0x6F,0xA2,0xE9,0x7E,0x96,0x38,0xA6,0xD7,0x42,0xD2,0xAD,0xC1,0x44,0xC9,0x20}, // 20c944c1-add2-42d7-a638-967ee9a26ff6
+};
+const uint8_t kMotoPttUuid128[16] =
+  {0x8F,0x95,0xC0,0x2A,0x87,0x0A,0xF7,0x95,0x52,0x46,0x94,0x83,0x58,0xAE,0x20,0x23}; // 2320ae58-8394-4652-95f7-0a872ac0958f
 
 void keep(Match& best, Vendor v, uint8_t conf) {
   if (conf > best.conf) { best.vendor = v; best.conf = conf; }
@@ -63,8 +85,8 @@ uint8_t flockName(const char* s, size_t n) {
   return startsWith(s, n, "flock") ? 55 : 0;
 }
 
-// Raven audio sensors offer services 0x3100, 0x3200 ... 0x3500.
-bool ravenId(uint16_t u) { return u >= 0x3100 && u <= 0x3500 && (u & 0xFF) == 0; }
+// Flock Raven audio/gunshot services: 0x3000 (gunshot_detect) through 0x3500, on a 0x100 boundary.
+bool ravenId(uint16_t u) { return u >= 0x3000 && u <= 0x3500 && (u & 0xFF) == 0; }
 const uint8_t kBaseUuid[12] = {0xFB,0x34,0x9B,0x5F,0x80,0x00,0x00,0x80,0x00,0x10,0x00,0x00};
 }  // namespace
 
@@ -72,10 +94,10 @@ bool isCamera(Vendor v) { return v == Vendor::Flock || v == Vendor::FlockAudio; 
 
 const char* vendorName(Vendor v) {
   switch (v) {
-    case Vendor::Axon: return "Axon";
+    case Vendor::Axon: return "LEO Proximity";
     case Vendor::WatchGuard: return "WatchGuard";
     case Vendor::DigitalAlly: return "Digital Ally";
-    case Vendor::Motorola: return "Motorola radio";
+    case Vendor::Motorola: return "Motorola Radio";
     case Vendor::Utility: return "Utility BodyWorn";
     case Vendor::Vievu: return "Vievu";
     case Vendor::Icop: return "ICOP dash cam";
@@ -84,9 +106,13 @@ const char* vendorName(Vendor v) {
     case Vendor::ProVision: return "Pro-Vision";
     case Vendor::Zepcam: return "Zepcam";
     case Vendor::Router: return "Vehicle router";
-    case Vendor::Flock: return "Flock camera";
-    case Vendor::FlockAudio: return "Flock audio";
-    case Vendor::Drone: return "Drone";
+    case Vendor::Flock: return "Flock Camera Detected";
+    case Vendor::FlockAudio: return "Flock audio sensor";
+    case Vendor::Drone: return "Drone Detected";
+    case Vendor::Glasses: return "Recording Glasses";
+    case Vendor::Gunshot: return "Gunshot Sensor";
+    case Vendor::Alpr: return "ALPR Camera Detected";
+    case Vendor::Radio: return "Police Radio";
     default: return "";
   }
 }
@@ -122,6 +148,8 @@ Match matchMac(const uint8_t mac[6]) {
     uint32_t tail = ((uint32_t)mac[3] << 16 | mac[4] << 8 | mac[5]) >> 12;
     if (tail == 0x6DC || tail == 0xA4B) keep(m, Vendor::MobileVision, 70);
   }
+  // Flock Safety ALPR MAC block e4:aa:ea:80:xx:xx (Argus DB).
+  if (mac[0] == 0xE4 && mac[1] == 0xAA && mac[2] == 0xEA && mac[3] == 0x80) keep(m, Vendor::Flock, 70);
   return m;
 }
 
@@ -131,6 +159,7 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
   if (camera) keep(m, Vendor::Axon, 90);
   if (contains(adv, len, "BodyWorn Remote")) keep(m, Vendor::Utility, 80);
   bool company = false, service = false, flockCid = false, raven = false, signal = false, drone = false;
+  bool glasses = false, moto = false, flockBatt = false;
   uint8_t name = 0;
   for (size_t i = 0; i < len;) {
     uint8_t n = adv[i];
@@ -140,13 +169,21 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
     size_t dl = n - 1;
     if (type == 0xFF && dl >= 2 && (d[0] | d[1] << 8) == 0x034D) company = true;
     if (type == 0xFF && dl >= 2 && (d[0] | d[1] << 8) == 0x09C8) flockCid = true;
+    if (type == 0xFF && dl >= 2) {
+      uint16_t cid = d[0] | d[1] << 8;
+      if (cid == 0x0D53 || cid == 0x03C2 || cid == 0x060C) glasses = true;   // Ray-Ban/Luxottica, Snap, Vuzix (RFSentinel)
+      if (cid == 0x04EC) moto = true;                                        // Motorola Solutions (RFSentinel)
+    }
     if (type == 0x08 || type == 0x09) {
       uint8_t c = flockName((const char*)d, dl);
       if (c > name) name = c;
     }
     if (type == 0x06 || type == 0x07)
-      for (size_t k = 0; k + 16 <= dl; k += 16)
+      for (size_t k = 0; k + 16 <= dl; k += 16) {
         if (!memcmp(d + k, kBaseUuid, 12) && !d[k + 14] && !d[k + 15] && ravenId(d[k + 12] | d[k + 13] << 8)) raven = true;
+        for (const auto& fu : kFlockUuid128) if (!memcmp(d + k, fu, 16)) flockBatt = true;
+        if (!memcmp(d + k, kMotoPttUuid128, 16)) moto = true;
+      }
     // Published descriptions of the trigger: service data FE6C with a 24-byte message.
     if (type == 0x16 && dl == 26 && (d[0] | d[1] << 8) == 0xFE6C) signal = true;
     // Drone Remote ID (ASTM F3411): service data UUID 0xFFFA then ODID app code 0x0D.
@@ -157,6 +194,8 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
       for (size_t k = 0; k + 1 < end; k += 2) {
         uint16_t u = d[k] | d[k + 1] << 8;
         if (u == 0xFC81 || u == 0xFE6B || u == 0xFE6C) service = true;
+        if (u == 0xFE45) glasses = true;                 // smart-glasses service UUID (RFSentinel)
+        if (u == 0xFD8E || u == 0xFE04) moto = true;      // Motorola Solutions (RFSentinel)
         if (ravenId(u)) raven = true;
       }
     }
@@ -166,8 +205,11 @@ Match matchBle(const uint8_t mac[6], const uint8_t* adv, size_t len) {
   if (signal && !camera) { keep(m, Vendor::Axon, 80); m.signal = m.vendor == Vendor::Axon; }
   if (name) keep(m, Vendor::Flock, flockCid && name == 70 ? 80 : name);
   else if (flockCid) keep(m, Vendor::Flock, 40);     // a module maker other products share
+  if (flockBatt) keep(m, Vendor::Flock, 80);
   if (raven) keep(m, Vendor::FlockAudio, 80);
   if (drone) keep(m, Vendor::Drone, 90);
+  if (glasses) keep(m, Vendor::Glasses, 70);
+  if (moto) keep(m, Vendor::Motorola, 75);   // BLE radio signatures (PTT UUID, company id): an actual radio, alert strongly
   return m;
 }
 
@@ -233,7 +275,7 @@ bool Detector::ignore(const uint8_t mac[6]) {
   return true;
 }
 
-void Detector::observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t now) {
+void Detector::observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t now, Band band) {
   if (!m || isIgnored(mac)) return;
   Track* slot = nullptr;
   for (Track& t : tracks_) if (t.used && !memcmp(t.mac, mac, 6)) { slot = &t; break; }
@@ -261,6 +303,7 @@ void Detector::observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t 
     slot->signalLast = now;
   }
   if (slot->hits < 0xFFFF) slot->hits++;
+  if (band != Band::None) slot->band = band;
   slot->lastSeen = now;
 }
 

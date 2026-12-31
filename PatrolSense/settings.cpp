@@ -19,7 +19,8 @@ void settingsLoad(ps::Detector& d) {
   settings.lights = capped(p.getUChar("lights", 1), 2, 1);
   settings.logSd = p.getBool("log", false);
   settings.hideClear = p.getBool("hideclr", false);
-  settings.hideReadouts = p.getBool("hidero", false);
+  settings.hideReadouts = p.getBool("hidero", true);
+  if (!p.getBool("cleanv1", false)) settings.hideReadouts = true;   // one-time: switch old installs to the clean view
   d.cfg.region = p.getUChar("region", 0) == 1 ? ps::Region::AllUS : ps::Region::Kansas;
   d.cfg.sensitivity = capped(p.getUChar("sens", 2), 2, 2);
   d.cfg.closeRange = capped(p.getUChar("close", 1), 2, 1);
@@ -49,6 +50,7 @@ void settingsSave(const ps::Detector& d) {
   p.putBool("log", settings.logSd);
   p.putBool("hideclr", settings.hideClear);
   p.putBool("hidero", settings.hideReadouts);
+  p.putBool("cleanv1", true);           // mark the clean-view migration done; the toggle now persists
   p.putUChar("region", (uint8_t)d.cfg.region);
   p.putUChar("sens", d.cfg.sensitivity);
   p.putUChar("close", d.cfg.closeRange);

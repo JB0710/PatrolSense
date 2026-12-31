@@ -12,8 +12,12 @@ hardware**, so treat a first run as a shakedown. Turn a tester off when you are 
 
 | Tester | Board | Tests |
 |---|---|---|
-| `ble_beacon_esp32` | Any Bluetooth-capable ESP32 (ESP32, S3, C3). Your ESP32-DIV can run it. | The main Bluetooth detections: Axon body camera, Axon Signal, Flock camera |
-| `wifi_beacon_esp32s2` | ESP32-S2, including the Flipper Zero Wi-Fi dev board | The Wi-Fi path only (Axon and Flock Wi-Fi, vehicle-router MAC) |
+| `ble_beacon_esp32` | Any Bluetooth-capable ESP32 (ESP32, S3, C3). Your ESP32-DIV can run it. | Bluetooth: Axon body camera, Axon Signal, Flock camera, Drone Remote ID |
+| `wifi_beacon_esp32s2` | ESP32-S2, including the Flipper Zero Wi-Fi dev board | Wi-Fi: Axon and Flock Wi-Fi, vehicle-router MAC, Drone Remote ID (vendor element) |
+
+A matching Flipper Zero app (`flipper_patrolsense`) runs the Bluetooth beacons — Axon, Axon
+Signal, Flock, Drone — on the Flipper's own radio. The Flipper's main unit has no Wi-Fi, so to
+test the Wi-Fi path flash `wifi_beacon_esp32s2` to its Wi-Fi dev board.
 
 The Flipper Wi-Fi dev board is an ESP32-S2 and has **no Bluetooth**, so it can only run the
 Wi-Fi tester. To test the Bluetooth detections, flash `ble_beacon_esp32` to a Bluetooth-capable
@@ -29,9 +33,12 @@ Keep the tester near the device under test.
 ## What you should see
 
 - **Bluetooth tester:** the app cycles through "Axon" (~80% match), the amber "AXON SIGNAL"
-  banner, and "Flock camera", about 8 seconds each.
-- **Wi-Fi tester:** within a scan or two, "Axon" and "Flock camera" appear over Wi-Fi. The
-  router entry only shows if you turn on **Router alerts** in Setup.
+  banner, "Flock camera", and "Drone", about 8 seconds each.
+- **Wi-Fi tester:** within a scan or two, "Axon", "Flock camera" and "Drone" appear over Wi-Fi.
+  The router entry only shows if you turn on **Router alerts** in Setup.
+
+Drone Remote ID is read over both Bluetooth and Wi-Fi on the ESP32-DIV; the Windows and Android
+apps read it over Bluetooth only.
 
 If nothing shows: check Bluetooth is on (and, for the Wi-Fi tester, that Location is on for
 the Windows or Android app), and that you are within a few feet.

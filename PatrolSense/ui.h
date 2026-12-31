@@ -3,7 +3,7 @@
 #include "detector.h"
 class TFT_eSPI;
 
-struct View { ps::Status status; ps::Region region; bool muted, silent, demo, logging, noCard; Battery battery; int heard, tracked; uint8_t conf; };
+struct View { ps::Status status; ps::Region region; bool muted, silent, demo, logging, noCard; Battery battery; int heard, tracked; uint8_t conf; bool phoneSiren; };
 struct Blips { ps::Blip at[ps::Detector::kTracks]; int count; };
 struct Row { const char* name; char value[14]; };
 

@@ -10,6 +10,9 @@ static const uint16_t kBg = RGB(6, 16, 34), kPanel = RGB(20, 40, 68), kLine = RG
                       kDim = RGB(140, 166, 190), kGreen = RGB(24, 150, 80), kAmber = RGB(255, 170, 0),
                       kRed = RGB(220, 24, 32), kViolet = RGB(120, 60, 200), kOff = RGB(24, 46, 74);
 static const int kRowTop = 44, kRowH = 21;
+static const int kScreenH = 320;                      // panel height in portrait (SCREEN_ROT 0/2)
+static const int kVisibleRows = (kScreenH - kRowTop) / kRowH;  // menu rows that fit on screen
+static int menuTop = 0;                                // index of the first visible menu row (scroll offset)
 
 static void text(TFT_eSPI& g, const char* s, int x, int y, uint8_t datum, uint16_t fg, uint16_t bg, int font) {
   g.setTextFont(font);                 // also clears any large font set by big()
@@ -51,7 +54,7 @@ static Mode modeOf(const ps::Status& s) {
   return s.state == ps::State::Close ? M_CLOSE : s.state == ps::State::Detected ? M_DETECTED
          : s.hasCamera ? M_CAMERA : M_CLEAR;
 }
-// True while an alert banner occupies y44-78, so the scope can sit under it.
+// True while an alert banner occupies y44-72, so the scope can sit under it.
 static bool gBannerShown = false;
 
 void uiMain(TFT_eSPI& g, const View& v, bool full) {
@@ -60,7 +63,8 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   const ps::Status& s = v.status;
   const Mode mode = modeOf(s);
   const bool signal = s.hasBest && s.best.signal;
-  const bool modeNew = full || mode != oldMode || signal != (old.status.hasBest && old.status.best.signal);
+  const bool siren = v.phoneSiren;                 // a siren the paired phone's mic heard
+  const bool modeNew = full || mode != oldMode || siren != old.phoneSiren || signal != (old.status.hasBest && old.status.best.signal);
 
   if (full) { g.fillScreen(kBg); tabs(g, TAB_RADAR); }
   if (full || v.region != old.region || v.demo != old.demo || v.logging != old.logging || v.noCard != old.noCard) {
@@ -94,22 +98,31 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
   }
 
   static const uint16_t kColour[] = {kGreen, kViolet, kAmber, kRed};
-  static const char* kTitle[] = {"CLEAR", "FLOCK NEARBY", "SIGNAL DETECTED", "CLOSE PROXIMITY"};
   const uint16_t c = kColour[mode];
+  const bool showSiren = siren && mode < M_DETECTED;    // phone-relayed siren, unless the DIV has its own closer alert
   if (modeNew) {
-    if (settings.hideClear && mode == M_CLEAR && !signal) {
-      gBannerShown = false;
-      g.fillRect(0, 44, 240, 34, kBg);                 // CLEAR banner hidden by setting
+    gBannerShown = false;                              // the banner is at the bottom now; nothing covers the scope
+    if (!showSiren && settings.hideClear && mode == M_CLEAR && !signal) {
+      g.fillRect(0, 288, 240, 32, kBg);               // nothing in range: clear the bottom bar
     } else {
-      gBannerShown = true;
-      g.fillRect(0, 44, 240, 34, c);
-      big(g, signal ? "AXON SIGNAL" : kTitle[mode], 60, mode == M_DETECTED ? kBg : kText, c, &FreeSansBold12pt7b);
+      const uint16_t bc = showSiren ? kRed : c;        // a relayed siren is red
+      g.fillRect(0, 288, 240, 32, bc);
+      // Name the device in range (colour still shows proximity), matching the app's banner.
+      char title[28];
+      if (showSiren)            snprintf(title, sizeof title, "SIREN");
+      else if (signal)          snprintf(title, sizeof title, "EMERGENCY VEHICLE");
+      else if (mode == M_CLEAR) snprintf(title, sizeof title, "CLEAR");
+      else if (mode == M_CAMERA) snprintf(title, sizeof title, "FLOCK CAMERA");
+      else snprintf(title, sizeof title, "%s", ps::vendorName(s.best.match.vendor));
+      for (char* p = title; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;   // upper-case
+      big(g, title, 305, (!showSiren && mode == M_DETECTED) ? kBg : kText, bc, &FreeSansBold9pt7b);   // 9pt keeps long titles on-screen
     }
   }
   const bool any = mode != M_CLEAR;
   const ps::Track& t = mode == M_CAMERA ? s.camera : s.best;
 
-  // Readouts in the four corners around the scope.
+  // The corner readouts are part of the detailed view. The clean view (Readouts hidden - the default)
+  // drops them so only the radar scope and the distance meter show. Toggle under Setup > Readouts.
   char val[16];
   if (!settings.hideReadouts) {
     if (full) {
@@ -132,22 +145,33 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
     text(g, val, 236, 213, MR_DATUM, kText, kBg, 2);
   }
 
-  // What it is, and how sure the match is.
-  char name[32];
-  if (any) snprintf(name, sizeof name, "%s", ps::trackName(t));
-  else if (s.possible != ps::Vendor::None) snprintf(name, sizeof name, "possible: %s", ps::vendorName(s.possible));
-  else snprintf(name, sizeof name, "Nothing detected");
-  g.setTextPadding(160);
-  text(g, name, 6, 233, ML_DATUM, any ? kText : kDim, kBg, 2);
-  g.setTextPadding(70);
-  snprintf(val, sizeof val, any ? "%d%% match" : "--", v.conf);
-  text(g, val, 234, 233, MR_DATUM, any ? kText : kDim, kBg, 2);
-  g.setTextPadding(0);
-  const int cells = any ? (v.conf * 20 + 50) / 100 : 0;
-  static int oldCells;
-  if (modeNew || cells != oldCells)
-    for (int i = 0; i < 20; i++) g.fillRect(6 + i * 23 / 2, 244, 9, 8, i < cells ? c : kOff);
-  oldCells = cells;
+  // The match name and strength, part of the detailed view. The clean view drops it entirely so the
+  // screen is just the radar scope and the distance meter.
+  if (!settings.hideReadouts) {
+    char name[32];
+    if (any) snprintf(name, sizeof name, "%s", ps::trackName(t));
+    else if (s.possible != ps::Vendor::None) snprintf(name, sizeof name, "possible: %s", ps::vendorName(s.possible));
+    else name[0] = 0;
+    g.setTextPadding(160);
+    text(g, name, 6, 233, ML_DATUM, any ? kText : kDim, kBg, 2);
+    g.setTextPadding(70);
+    snprintf(val, sizeof val, any ? "%d%% match" : "--", v.conf);
+    text(g, val, 234, 233, MR_DATUM, any ? kText : kDim, kBg, 2);
+    g.setTextPadding(0);
+    const int cells = any ? (v.conf * 20 + 50) / 100 : 0;
+    static int oldCells = -1;
+    if (modeNew || cells != oldCells)
+      for (int i = 0; i < 20; i++) g.fillRect(6 + i * 23 / 2, 244, 9, 8, i < cells ? c : kOff);
+    oldCells = cells;
+  }
+
+  // Clean view: name the radio that heard the detection, in the gap below the scope.
+  if (settings.hideReadouts && modeNew) {
+    const char* bandTxt = !any ? "" : t.band == ps::Band::Wifi ? "WI-FI" : t.band == ps::Band::Ble ? "BLUETOOTH" : "RF";
+    g.setTextPadding(150);
+    text(g, bandTxt, 120, 238, MC_DATUM, c, kBg, 2);
+    g.setTextPadding(0);
+  }
 
   // Rough distance, as a band on a log scale from 5 to 1000 feet.
   static int oldLo, oldHi;
@@ -170,9 +194,6 @@ void uiMain(TFT_eSPI& g, const View& v, bool full) {
     text(g, "~1000ft", 236, 277, MR_DATUM, kDim, kBg, 1);
   }
 
-  if (full || v.muted != old.muted || v.silent != old.silent)
-    button(g, 0, v.silent ? "SOUND OFF" : v.muted ? "MUTED" : "MUTE", v.muted || v.silent ? kAmber : kPanel, v.muted || v.silent ? kBg : kText);
-  if (full || (mode != M_CLEAR) != (oldMode != M_CLEAR)) button(g, 1, "IGNORE", kPanel, mode != M_CLEAR ? kText : RGB(90, 96, 108));
   old = v;
   oldMode = mode;
 }
@@ -188,12 +209,10 @@ static const uint16_t SC_FACE = RGB(3, 25, 13), SC_GDIM = RGB(13, 107, 51), SC_G
                       SC_YOU = RGB(214, 255, 228), SC_DOT = RGB(88, 192, 138), SC_CLOSE = RGB(255, 59, 48);
 
 static void scopeLayout() {
-  const bool tall = settings.hideClear, wide = settings.hideReadouts;
+  const bool wide = settings.hideReadouts;
   int d, x, y;
-  if (tall && wide) { d = 176; x = 32; y = 50; }   // banner + readouts hidden: biggest
-  else if (tall)    { d = 150; x = 45; y = 52; }   // banner hidden: taller, moved up
-  else if (wide)    { d = 146; x = 47; y = 82; }   // readouts hidden: a little wider
-  else              { d = 138; x = 51; y = 84; }   // default
+  if (wide) { d = 176; x = 32; y = 44; }   // clean: big scope fills the top (the alert banner is at the bottom now)
+  else      { d = 138; x = 51; y = 84; }   // detailed: readouts around it
   scX = x; scY = y; scMid = d / 2; scR = d / 2 - 4;
   if (d != scD || !scope.created()) {
     scD = d;
@@ -255,8 +274,8 @@ void uiScope(TFT_eSPI& g, const Blips& b, uint32_t now) {
                        : p.icon == ps::BlipIcon::Drone ? kIcon_DRONE : kIcon_COP;
       blitIcon(scope, x, y, ic);
     }
-  scope.fillTriangle(scMid, scMid - 6, scMid + 5, scMid + 5, scMid - 5, scMid + 5, SC_YOU);
-  const int hide = (gBannerShown && scY < 78) ? 78 - scY : 0;   // rows the banner sits over: keep the banner on top
+  scope.fillCircle(scMid, scMid, 3, RGB(255, 255, 255));   // "you" marker: a small white dot
+  const int hide = 0;   // the alert banner is at the bottom now, so the scope is never covered
 #ifdef PS_EMULATOR
   for (int j = hide; j < scD; j++) for (int i = 0; i < scD; i++) g.drawPixel(scX + i, scY + j, scope.readPixel(i, j));
 #else
@@ -265,7 +284,7 @@ void uiScope(TFT_eSPI& g, const Blips& b, uint32_t now) {
 #endif
 }
 
-int uiFooterAt(int x, int y) { return y < 284 ? -1 : x < 120 ? 0 : 1; }
+int uiFooterAt(int, int) { return -1; }   // Mute/Ignore buttons removed; the bottom bar is the alert banner
 
 void uiList(TFT_eSPI& g, const ps::Track* t, int count, int selected, bool full) {
   if (full) {
@@ -299,17 +318,32 @@ static void menuRow(TFT_eSPI& g, const Row* r, int i, bool sel) {
 }
 
 void uiMenu(TFT_eSPI& g, const Row* rows, int count, int selected, bool full) {
+  int total = count + 1;                 // menu items plus the trailing Back row
+  int oldTop = menuTop;
+  if (selected < menuTop) menuTop = selected;
+  else if (selected >= menuTop + kVisibleRows) menuTop = selected - kVisibleRows + 1;
+  if (menuTop > total - kVisibleRows) menuTop = total - kVisibleRows;
+  if (menuTop < 0) menuTop = 0;
   if (full) {
     g.fillScreen(kBg);
     text(g, "PatrolSense", 8, 11, ML_DATUM, kText, kBg, 2);
     tabs(g, TAB_SETUP);
+  } else if (menuTop != oldTop) {
+    g.fillRect(0, kRowTop, 240, kScreenH - kRowTop, kBg);   // window scrolled: clear before redraw
   }
-  for (int i = 0; i <= count; i++) menuRow(g, i < count ? &rows[i] : nullptr, i, i == selected);
+  for (int slot = 0; slot < kVisibleRows; slot++) {
+    int idx = menuTop + slot;
+    if (idx >= total) break;
+    menuRow(g, idx < count ? &rows[idx] : nullptr, slot, idx == selected);
+  }
 }
 
 int uiMenuRowAt(int y, int count) {
-  int i = (y - kRowTop) / kRowH;
-  return y < kRowTop || i > count ? -1 : i;
+  if (y < kRowTop) return -1;
+  int slot = (y - kRowTop) / kRowH;
+  if (slot >= kVisibleRows) return -1;
+  int idx = menuTop + slot;           // account for scroll offset
+  return idx > count ? -1 : idx;      // idx == count is the Back row (valid)
 }
 
 void uiKansas(TFT_eSPI& g) {

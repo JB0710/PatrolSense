@@ -10,7 +10,7 @@ public sealed class Settings
 {
     public Region Region = Region.Kansas;
     public int Sensitivity = 1, CloseRange = 1, Sound = 2, Border = 1;
-    public bool RouterAlerts, FlockAlerts = true, UseWifi = true, UseMic = true, Night, Log;
+    public bool RouterAlerts, FlockAlerts = true, UseWifi = true, UseMic = true, Night, Log, Pair, Background;
     public HashSet<ulong> Ignored = [];
 }
 
@@ -32,6 +32,8 @@ public interface IHost
     bool Fix(string feature);
     void Log(string line);
     void ShareLog();
+    string RtlSdrNote { get; }
+    void CheckRtlSdr();
 }
 
 public sealed class Core
@@ -42,6 +44,9 @@ public sealed class Core
     public readonly ConcurrentQueue<Sighting> Found = new();
     public readonly IHost Host;
     public long HeardTotal;
+    public long BoardSeenMs = long.MinValue / 2;   // when the board's pairing beacon was last heard
+    public bool Paired;                             // paired with the board: it does the alerting, we stay quiet
+    public byte StatusByte;                         // broadcast to the board: bits 0-1 level, 2 camera, 3 drone, 4 siren
 
     public Status Status = new();
     public SirenKind Siren;
@@ -74,16 +79,23 @@ public sealed class Core
         SirenTrend = ear.Trend;
         if (!Alerting) Muted = false;                               // mute lasts for one encounter
 
+        // Paired with the board: it becomes the only thing that alerts. We keep detecting and
+        // broadcast our status so it can alert on what only the phone hears (sirens, later SDR).
+        Paired = Cfg.Pair && now - BoardSeenMs < 6000;
+        StatusByte = (byte)((int)Status.State | (Status.Camera != null ? 4 : 0)
+            | (Status.Shown?.Match.Vendor == Vendor.Drone ? 8 : 0) | (Siren != SirenKind.None ? 16 : 0));
+
         bool siren = Siren != SirenKind.None;
         int gap = siren ? 350 : Detector.BeepInterval(Status.State, Level);
-        if (gap > 0 && !Muted && now - beepAt >= gap)
+        if (gap > 0 && !Muted && !Paired && now - beepAt >= gap)
         {
             beepAt = now;
             Host.Play(siren || Status.State == State.Close ? Tone.Close : Tone.Beep, Cfg.Sound);
         }
-        if (Status.Camera != null && !hadCamera && Status.State == State.Clear && !siren && !Muted) Host.Play(Tone.Chime, Cfg.Sound);
+        if (Status.Camera != null && !hadCamera && Status.State == State.Clear && !siren && !Muted && !Paired) Host.Play(Tone.Chime, Cfg.Sound);
         hadCamera = Status.Camera != null;
-        if (now - flashAt >= Detector.FlashInterval(Level)) { flashAt = now; FlashOn = !FlashOn; }
+        if (Paired) FlashOn = false;                               // the board carries the visual alert
+        else if (now - flashAt >= Detector.FlashInterval(Level)) { flashAt = now; FlashOn = !FlashOn; }
 
         if (Cfg.Log && !Demo) WriteLog(now);
         if (now - heardAt >= 1000)
@@ -95,12 +107,12 @@ public sealed class Core
         }
     }
 
-    public string Title => Siren != SirenKind.None ? "SIREN HEARD" : Status.Signal ? "AXON SIGNAL" : Status.State switch
-    {
-        State.Close => "CLOSE PROXIMITY",
-        State.Detected => "SIGNAL DETECTED",
-        _ => Status.Camera != null ? "FLOCK NEARBY" : Demo || Host.BluetoothOn ? "CLEAR" : Host.WifiOn ? "BLUETOOTH OFF" : "NOT LISTENING",
-    };
+    // The banner names the device that's in range (color still shows proximity: red close, amber detected).
+    // Clear + listening returns "" so the UI hides the banner entirely.
+    public string Title => Siren != SirenKind.None ? "SIREN HEARD" : Status.Signal ? "EMERGENCY VEHICLE"
+        : Status.Best is Track b ? Signatures.Name(b.Match.Vendor).ToUpperInvariant()
+        : Status.Camera != null ? "FLOCK CAMERA"
+        : Demo || Host.BluetoothOn ? "" : Host.WifiOn ? "BLUETOOTH OFF" : "NOT LISTENING";
 
     void WriteLog(long now)
     {

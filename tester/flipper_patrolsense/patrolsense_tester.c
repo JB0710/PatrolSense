@@ -6,16 +6,23 @@
 //   * Axon body camera -> detector shows "Axon"
 //   * Axon Signal      -> detector shows "AXON SIGNAL" (light-bar / trigger banner)
 //   * Flock camera     -> detector shows "Flock camera"
+//   * Drone Remote ID  -> detector shows "Drone"
 //
 // It is NOT a jammer and NOT a BLE spammer: a single, static advertisement at a
 // normal advertising rate, built to match exactly what PatrolSense looks for and
-// nothing else. It connects to nothing. The Flipper's main unit has no Wi-Fi radio,
-// so the Wi-Fi SSID beacons stay on the ESP32-S2 Wi-Fi board (wifi_beacon_esp32s2).
+// nothing else. It connects to nothing.
+//
+// The Flipper's main unit has no Wi-Fi radio, so the Wi-Fi beacons live on the
+// ESP32-S2 Wi-Fi board (wifi_beacon_esp32s2). This app drives that board over the
+// GPIO UART (pins 13/14): the "Wi-Fi:" menu entries send it a one-byte command so you
+// can turn the Wi-Fi test on/off and pick a single Wi-Fi beacon, all from the Flipper.
 //
 // Uses the extra-beacon API present in Unleashed (and official >= 1.0) firmware.
 
 #include <furi.h>
 #include <furi_hal_bt.h>
+#include <furi_hal_serial.h>
+#include <furi_hal_serial_control.h>
 #include <extra_beacon.h>
 #include <gui/gui.h>
 #include <gui/view_dispatcher.h>
@@ -29,12 +36,14 @@
 typedef enum {
     ViewSubmenu,
     ViewBroadcast,
+    ViewWifi,
 } ViewId;
 
 typedef enum {
     BeaconAxonCam,
     BeaconAxonSignal,
     BeaconFlock,
+    BeaconDrone,
     BeaconCount,
 } BeaconId;
 
@@ -67,6 +76,16 @@ static const uint8_t adv_flock[] = {
     0x04, 0xFF, 0xC8, 0x09, 0x01, // Mfr data, company 0x09C8 Flock
 };
 
+// Drone Remote ID (ASTM F3411): Flags + Service Data 0xFFFA carrying the ODID app code 0x0D.
+// -> detector: type==0x16 && UUID==0xFFFA && app code 0x0D -> "Drone".
+static const uint8_t adv_drone[] = {
+    0x02, 0x01, 0x06, // Flags
+    0x19, 0x16, 0xFA, 0xFF, // Service Data, UUID 0xFFFA (len 0x19 = 25 -> dl 24)
+    0x0D, 0x00, // ODID application code, then Basic ID message header (type 0, version 0)
+    0x02, '1', '5', '9', '6', 'F', '4', 'T', '1', '2', '3', '4', '5', '6', '7',
+    0x00, 0x00, 0x00, 0x00, 0x00, // UA type + serial, zero-padded
+};
+
 typedef struct {
     const char* name;
     const char* detail;
@@ -95,7 +114,39 @@ static const BeaconDef beacons[BeaconCount] = {
          adv_flock,
          sizeof(adv_flock),
          {0x03, 0x02, 0x01, 0x52, 0x1E, 0xB4}},
+    [BeaconDrone] =
+        {"Drone (Remote ID)",
+         "Shows: Drone",
+         adv_drone,
+         sizeof(adv_drone),
+         {0x06, 0x05, 0x04, 0x03, 0x02, 0x01}},
 };
+
+// ---- Wi-Fi module control (one-byte commands sent over the GPIO UART to the ESP32-S2) ----
+// The board runs wifi_beacon_esp32s2.ino, which listens for one of these characters and
+// transmits only the selected Wi-Fi beacon (or none). '0' turns the Wi-Fi test off.
+typedef struct {
+    const char* name; // menu + status label
+    char cmd; // byte sent to the Wi-Fi board
+} WifiCmd;
+
+static const WifiCmd wifi_cmds[] = {
+    {"Wi-Fi: Off", '0'},
+    {"Wi-Fi: Axon body cam", '1'},
+    {"Wi-Fi: Axon hotspot", '2'},
+    {"Wi-Fi: Flock camera", '3'},
+    {"Wi-Fi: Vehicle router", '4'},
+    {"Wi-Fi: Drone", '5'},
+    {"Wi-Fi: All beacons", '6'},
+};
+#define WIFI_CMD_COUNT (sizeof(wifi_cmds) / sizeof(wifi_cmds[0]))
+// Submenu indices for Wi-Fi items start just after the BLE "Cycle all" item (BeaconCount).
+#define WIFI_MENU_BASE (BeaconCount + 1)
+
+typedef struct {
+    const char* label;
+    bool linked;
+} WifiModel;
 
 typedef struct {
     uint8_t current; // BeaconId
@@ -107,7 +158,9 @@ typedef struct {
     ViewDispatcher* view_dispatcher;
     Submenu* submenu;
     View* broadcast_view;
+    View* wifi_view;
     FuriTimer* cycle_timer;
+    FuriHalSerialHandle* serial;
     bool cycling;
     bool beacon_on;
     uint8_t current;
@@ -155,7 +208,16 @@ static void beacon_stop(App* app) {
     app->beacon_on = false;
 }
 
-// ---- Broadcast view ----
+// ---- Wi-Fi module control ----
+
+// Send a single command byte to the ESP32-S2 Wi-Fi board over the GPIO UART.
+static void wifi_send(App* app, char cmd) {
+    if(!app->serial) return;
+    uint8_t b = (uint8_t)cmd;
+    furi_hal_serial_tx(app->serial, &b, 1);
+}
+
+// ---- Broadcast view (BLE) ----
 
 static void broadcast_draw(Canvas* canvas, void* model) {
     BroadcastModel* m = model;
@@ -166,7 +228,7 @@ static void broadcast_draw(Canvas* canvas, void* model) {
     canvas_set_font(canvas, FontSecondary);
     canvas_draw_str(canvas, 2, 27, b->name);
     canvas_draw_str(canvas, 2, 39, b->detail);
-    canvas_draw_str(canvas, 2, 51, m->cycling ? "Broadcasting - cycle all" : "Broadcasting");
+    canvas_draw_str(canvas, 2, 51, m->cycling ? "BLE broadcast - cycle all" : "BLE broadcasting");
     canvas_draw_str(canvas, 2, 62, "Back: stop");
 }
 
@@ -178,6 +240,34 @@ static bool broadcast_input(InputEvent* event, void* ctx) {
             app->cycling = false;
         }
         beacon_stop(app);
+        view_dispatcher_switch_to_view(app->view_dispatcher, ViewSubmenu);
+        return true;
+    }
+    return false;
+}
+
+// ---- Wi-Fi module view ----
+
+static void wifi_draw(Canvas* canvas, void* model) {
+    WifiModel* m = model;
+    canvas_clear(canvas);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 2, 12, "Wi-Fi Module");
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, 2, 27, m->label ? m->label : "");
+    if(m->linked) {
+        canvas_draw_str(canvas, 2, 39, "Command sent to board.");
+        canvas_draw_str(canvas, 2, 51, "Stays until you change it.");
+    } else {
+        canvas_draw_str(canvas, 2, 39, "No UART link to board!");
+        canvas_draw_str(canvas, 2, 51, "Check it's on the header.");
+    }
+    canvas_draw_str(canvas, 2, 62, "Back: menu");
+}
+
+static bool wifi_input(InputEvent* event, void* ctx) {
+    App* app = ctx;
+    if(event->type == InputTypeShort && event->key == InputKeyBack) {
         view_dispatcher_switch_to_view(app->view_dispatcher, ViewSubmenu);
         return true;
     }
@@ -210,14 +300,30 @@ static bool custom_event_cb(void* ctx, uint32_t event) {
 
 static bool nav_event_cb(void* ctx) {
     App* app = ctx;
-    // Reached only from the submenu (the broadcast view consumes Back itself) -> exit.
+    // Reached only from the submenu (the broadcast/wifi views consume Back themselves) -> exit.
     view_dispatcher_stop(app->view_dispatcher);
     return true;
 }
 
 static void submenu_cb(void* ctx, uint32_t index) {
     App* app = ctx;
-    if(index == BeaconCount) { // "Cycle all"
+
+    if(index >= WIFI_MENU_BASE) { // Wi-Fi module command (fire-and-forget over UART)
+        uint32_t w = index - WIFI_MENU_BASE;
+        wifi_send(app, wifi_cmds[w].cmd);
+        with_view_model(
+            app->wifi_view,
+            WifiModel * model,
+            {
+                model->label = wifi_cmds[w].name;
+                model->linked = (app->serial != NULL);
+            },
+            true);
+        view_dispatcher_switch_to_view(app->view_dispatcher, ViewWifi);
+        return;
+    }
+
+    if(index == BeaconCount) { // BLE "Cycle all"
         app->cycling = true;
         beacon_apply(app, BeaconAxonCam);
         with_view_model(
@@ -229,7 +335,7 @@ static void submenu_cb(void* ctx, uint32_t index) {
             },
             true);
         furi_timer_start(app->cycle_timer, furi_ms_to_ticks(CYCLE_PERIOD_MS));
-    } else {
+    } else { // BLE single beacon
         app->cycling = false;
         beacon_apply(app, index);
         with_view_model(
@@ -254,16 +360,34 @@ static App* app_alloc(void) {
     app->cycle_timer = furi_timer_alloc(cycle_timer_cb, FuriTimerTypePeriodic, app);
 
     app->submenu = submenu_alloc();
-    submenu_add_item(app->submenu, "Axon body camera", BeaconAxonCam, submenu_cb, app);
-    submenu_add_item(app->submenu, "Axon Signal", BeaconAxonSignal, submenu_cb, app);
-    submenu_add_item(app->submenu, "Flock camera", BeaconFlock, submenu_cb, app);
-    submenu_add_item(app->submenu, "Cycle all", BeaconCount, submenu_cb, app);
+    submenu_add_item(app->submenu, "BLE: Axon body camera", BeaconAxonCam, submenu_cb, app);
+    submenu_add_item(app->submenu, "BLE: Axon Signal", BeaconAxonSignal, submenu_cb, app);
+    submenu_add_item(app->submenu, "BLE: Flock camera", BeaconFlock, submenu_cb, app);
+    submenu_add_item(app->submenu, "BLE: Drone (Remote ID)", BeaconDrone, submenu_cb, app);
+    submenu_add_item(app->submenu, "BLE: Cycle all", BeaconCount, submenu_cb, app);
+    for(uint32_t i = 0; i < WIFI_CMD_COUNT; i++) {
+        submenu_add_item(app->submenu, wifi_cmds[i].name, WIFI_MENU_BASE + i, submenu_cb, app);
+    }
 
     app->broadcast_view = view_alloc();
     view_allocate_model(app->broadcast_view, ViewModelTypeLocking, sizeof(BroadcastModel));
     view_set_context(app->broadcast_view, app);
     view_set_draw_callback(app->broadcast_view, broadcast_draw);
     view_set_input_callback(app->broadcast_view, broadcast_input);
+
+    app->wifi_view = view_alloc();
+    view_allocate_model(app->wifi_view, ViewModelTypeLocking, sizeof(WifiModel));
+    view_set_context(app->wifi_view, app);
+    view_set_draw_callback(app->wifi_view, wifi_draw);
+    view_set_input_callback(app->wifi_view, wifi_input);
+
+    // Take over the GPIO USART (pins 13/14) to talk to the Wi-Fi board at 115200.
+    app->serial = furi_hal_serial_control_acquire(FuriHalSerialIdUsart);
+    if(app->serial) {
+        furi_hal_serial_init(app->serial, 115200);
+    } else {
+        FURI_LOG_E(TAG, "could not acquire USART (Wi-Fi link unavailable)");
+    }
 
     view_dispatcher_attach_to_gui(
         app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
@@ -273,6 +397,7 @@ static App* app_alloc(void) {
     view_dispatcher_add_view(
         app->view_dispatcher, ViewSubmenu, submenu_get_view(app->submenu));
     view_dispatcher_add_view(app->view_dispatcher, ViewBroadcast, app->broadcast_view);
+    view_dispatcher_add_view(app->view_dispatcher, ViewWifi, app->wifi_view);
 
     app->cycling = false;
     app->beacon_on = false;
@@ -284,10 +409,17 @@ static void app_free(App* app) {
     furi_timer_stop(app->cycle_timer);
     beacon_stop(app);
 
+    if(app->serial) {
+        furi_hal_serial_deinit(app->serial);
+        furi_hal_serial_control_release(app->serial);
+    }
+
     view_dispatcher_remove_view(app->view_dispatcher, ViewSubmenu);
     view_dispatcher_remove_view(app->view_dispatcher, ViewBroadcast);
+    view_dispatcher_remove_view(app->view_dispatcher, ViewWifi);
     submenu_free(app->submenu);
     view_free(app->broadcast_view);
+    view_free(app->wifi_view);
     view_dispatcher_free(app->view_dispatcher);
     furi_timer_free(app->cycle_timer);
     furi_record_close(RECORD_GUI);

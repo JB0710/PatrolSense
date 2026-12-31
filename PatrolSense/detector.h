@@ -7,8 +7,10 @@ namespace ps {
 
 enum class State : uint8_t { Clear, Detected, Close };
 enum class Region : uint8_t { Kansas, AllUS };
+enum class Band : uint8_t { None, Ble, Wifi };     // which radio heard a detection
 enum class Vendor : uint8_t { None, Axon, WatchGuard, DigitalAlly, Motorola, Utility,
-                              Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone };
+                              Vievu, Icop, MobileVision, IntlPolice, ProVision, Zepcam, Router, Flock, FlockAudio, Drone,
+                              Glasses, Gunshot, Alpr, Radio };
 
 struct Match {
   Vendor vendor = Vendor::None;
@@ -48,6 +50,7 @@ struct Track {
   bool signalled = false;
   uint32_t signalFirst = 0, signalLast = 0;
   bool signal = false;              // filled in by evaluate() and list()
+  Band band = Band::None;           // which radio heard it (Wi-Fi / Bluetooth)
 };
 
 // Axon Signal tells nearby cameras to record when a light bar comes on, or for
@@ -86,7 +89,7 @@ class Detector {
   static const int kTracks = 32, kIgnores = 32;
   static const uint32_t kHoldMs = 12000, kCloseHoldMs = 5000;
   Config cfg;
-  void observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t now);
+  void observe(const uint8_t mac[6], const Match& m, int rssi, uint32_t now, Band band = Band::None);
   Status evaluate(uint32_t now);
   int blips(Blip* out, int max, uint32_t now) const;
   int list(Track* out, int max, uint32_t now) const;    // strongest first

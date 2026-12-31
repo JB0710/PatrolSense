@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     readonly Radio? radio;
     readonly Sound? sound;
     readonly Microphone? mic;
+    readonly Companion companion = new();
     readonly SirenDetector demoEar = new();
     readonly SirenVoice demoWail = new(0.3), demoYelp = new(3.2);
     readonly Random demoNoise = new();
@@ -63,7 +64,7 @@ public partial class MainWindow : Window
         timer.Start();
         CompositionTarget.Rendering += OnFrame;
         SetThreadExecutionState(0x80000003);            // keep the screen and system awake while running
-        Closed += (_, _) => { CompositionTarget.Rendering -= OnFrame; radio.Dispose(); mic.Dispose(); SetThreadExecutionState(0x80000000); };
+        Closed += (_, _) => { CompositionTarget.Rendering -= OnFrame; radio.Dispose(); mic.Dispose(); companion.Dispose(); SetThreadExecutionState(0x80000000); };
         KeyDown += OnKey;
     }
 
@@ -79,6 +80,10 @@ public partial class MainWindow : Window
         sirenLevel = ear.Level;
         sirenTrend = ear.Trend;
         if (status.Shown == null && siren == SirenKind.None) muted = false;     // mute lasts for one encounter
+        // Companion: broadcast our status (siren flag + proximity) and time to the board, if paired.
+        byte companionStatus = (byte)((int)status.State | (status.Camera != null ? 4 : 0)
+            | (status.Shown?.Match.Vendor == Vendor.Drone ? 8 : 0) | (siren != SirenKind.None ? 16 : 0));
+        if (cfg.Pair) companion.Update(companionStatus); else companion.Stop();
         Alerts(now);
         if (cfg.Log && !demo) EventLog.Write(status, siren, detector, now);
         if (now - heardAt >= 1000)
@@ -157,14 +162,17 @@ public partial class MainWindow : Window
         List<Track> all = detector.List(now);
 
         bool heardSiren = siren != SirenKind.None, idle = !on && t == null && !heardSiren;
+        // Hide the banner entirely when nothing is in range, and reclaim its row so the radar grows.
+        bool clear = !idle && !heardSiren && !status.Signal && status.State == State.Clear && status.Camera == null;
+        Banner.Visibility = clear ? Visibility.Collapsed : Visibility.Visible;
+        BannerRow.Height = clear ? new GridLength(0) : new GridLength(98);
         Banner.Background = idle ? Grey : BannerColor();
         Brush fg = !idle && !heardSiren && status.State == State.Detected ? Dark : Ink;
-        (BannerText.Text, BannerIcon.Text) = heardSiren ? ("SIREN HEARD", "\uE7BA") : status.Signal ? ("AXON SIGNAL", "\uE7BA") : idle ? (wifi ? "BLUETOOTH OFF" : "NOT LISTENING", "\uE7BA") : status.State switch
-        {
-            State.Close => ("CLOSE PROXIMITY", "\uE7BA"),
-            State.Detected => ("SIGNAL DETECTED", "\uE804"),
-            _ => status.Camera != null ? ("FLOCK NEARBY", "\uE722") : ("CLEAR", "\uE73E"),
-        };
+        // Name the device in range (color still shows proximity: red close, amber detected), matching the DIV and Android.
+        (BannerText.Text, BannerIcon.Text) = heardSiren ? ("SIREN HEARD", "\uE7BA") : status.Signal ? ("EMERGENCY VEHICLE", "\uE7BA") : idle ? (wifi ? "BLUETOOTH OFF" : "NOT LISTENING", "\uE7BA")
+            : status.Best is Track b ? (Signatures.Name(b.Match.Vendor).ToUpperInvariant(), b.Match.Vendor == Vendor.Drone ? "\uE709" : "\uE804")
+            : status.Camera != null ? ("FLOCK CAMERA", "\uE722")
+            : ("CLEAR", "\uE73E");
         BannerNote.Text = heardSiren ? portrait ? "" : "check your mirrors" : status.Signal ? portrait ? "" : "lights may be on" : idle ? wifi ? "Wi-Fi only, most equipment missed" : radio?.BluetoothNote ?? "Bluetooth is off" : t == null ? "nothing heard" : "";
         BannerNote.Visibility = BannerNote.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         BannerText.Foreground = BannerIcon.Foreground = BannerNote.Foreground = fg;
@@ -303,6 +311,7 @@ public partial class MainWindow : Window
             if (radio != null) radio.UseWifi = cfg.UseWifi;
         });
         Tile("\uE702", "Bluetooth", radio?.BluetoothNote ?? "Listening", () => { if (radio?.BluetoothOn == false) Process.Start(new ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true }); });
+        Tile("\uE703", "Pair with board", OnOff(cfg.Pair), () => cfg.Pair = !cfg.Pair);
         Tile("\uE720", mic?.Blocked == true ? "Siren: tap to allow microphone" : "Siren listening", cfg.UseMic ? mic?.Note ?? "Listening" : "Off", () =>
         {
             if (mic?.Blocked == true) { Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); return; }
@@ -316,7 +325,7 @@ public partial class MainWindow : Window
         Tile("\uE74D", "Clear ignored", $"{cfg.Ignored.Count}", () => cfg.Ignored.Clear());
         Tile("\uE768", "Demo", OnOff(demo), () => ToggleDemo());
         Tile("\uE8FD", "Kansas agencies", "View", () => ShowPage(Page.Kansas));
-        Tile("\uE7E8", "PatrolSense 1.2.0", "Exit", Close, true);
+        Tile("\uE7E8", GetType().Assembly.GetName().Version is { } v ? $"PatrolSense {v.Major}.{v.Minor}.{v.Build}" : "PatrolSense", "Exit", Close, true);
     }
 
     void DrawBattery()
