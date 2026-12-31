@@ -19,7 +19,7 @@ public interface IDraw
 
 public sealed class Ui(Core core)
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.1";
     public enum Page { Radar, List, Setup, Kansas }
     public Page Current = Page.Radar;
 
@@ -275,9 +275,11 @@ public sealed class Ui(Core core)
             ("Share log", "Send", host.ShareLog),
             ("Demo", OnOff(core.Demo), () => { core.ToggleDemo(now); if (core.Demo) Current = Page.Radar; }),
             ("Kansas agencies", "View", () => Current = Page.Kansas),
+            ("Version", $"v{core.Host.Version}", () => { }),
         ];
         const float gap = 7;
-        float tw = (w + gap) / columns, th = Math.Min(84, (h + gap) / (tiles.Length / columns));
+        int rowCount = (tiles.Length + columns - 1) / columns;   // round up so the last row isn't drawn off-screen
+        float tw = (w + gap) / columns, th = Math.Min(84, (h + gap) / rowCount);
         for (int i = 0; i < tiles.Length; i++)
         {
             float tx = x + i % columns * tw, ty = y + i / columns * th;

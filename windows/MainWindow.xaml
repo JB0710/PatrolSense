@@ -13,6 +13,7 @@
             <Button x:Name="TabSetup" Content="Setup" Width="138" Height="52" Click="OnTab" Tag="2"/>
           </StackPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <TextBlock x:Name="VersionLabel" FontSize="14" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,18,0"/>
             <TextBlock x:Name="DemoChip" Text="DEMO" FontSize="19" FontWeight="Bold" Foreground="#FFB81C" Margin="0,0,18,0"/>
             <TextBlock x:Name="LogChip" Text="LOG" FontSize="19" Foreground="{StaticResource Dim}" Margin="0,0,18,0"/>
             <TextBlock x:Name="RegionChip" FontSize="19" Foreground="{StaticResource Dim}" Margin="0,0,18,0"/>

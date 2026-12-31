@@ -23,6 +23,7 @@ public interface IHost
     string BluetoothNote { get; }
     string WifiNote { get; }
     string MicNote { get; }
+    string Version { get; }
     (int Percent, bool Charging) Battery { get; }
     void Play(Tone tone, int volume);
     void Save();

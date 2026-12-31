@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     MainWindow(Settings settings, bool live)
     {
         InitializeComponent();
+        VersionLabel.Text = GetType().Assembly.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{v.Build}" : "";
         cfg = settings;
         detector = new Detector(cfg);
         for (int i = 0; i < cells.Length; i++) MatchBar.Children.Add(cells[i] = new Rectangle { Margin = new Thickness(2, 0, 2, 0), RadiusX = 4, RadiusY = 4 });

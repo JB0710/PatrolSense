@@ -42,6 +42,7 @@ public sealed class MainActivity : Activity, IHost
     public string BluetoothNote { get; private set; } = "Starting";
     public string WifiNote { get; private set; } = "Starting";
     public string MicNote { get; private set; } = "Off";
+    public string Version { get { try { return PackageManager!.GetPackageInfo(PackageName!, (PackageInfoFlags)0)!.VersionName ?? Ui.Version; } catch (Java.Lang.Exception) { return Ui.Version; } } }
 
     static readonly string[] Wanted =
     [
@@ -82,7 +83,20 @@ public sealed class MainActivity : Activity, IHost
         base.OnResume();
         running = true;
         RegisterReceiver(wifiReceiver ??= new WifiReceiver(this), new IntentFilter(WifiManager.ScanResultsAvailableAction));
+        RestartScan();   // Location or Bluetooth may have been toggled while away; a fresh scan picks up the change
         loop.Post(Step);
+    }
+
+    // A scan started while Location was off (or before a permission was granted) keeps returning nothing
+    // even after the setting is fixed. Restarting it on resume recovers without the user relaunching the app.
+    void RestartScan()
+    {
+        var manager = (BluetoothManager?)GetSystemService(BluetoothService);
+        BluetoothAdapter? adapter = manager?.Adapter;
+        if (scanBack == null || adapter == null) return;   // radios not set up yet; the permission callback starts them
+        try { scanner?.StopScan(scanBack); } catch (Java.Lang.Exception) { }
+        scanner = null;
+        TryStartScan(adapter);
     }
 
     protected override void OnPause()
@@ -90,6 +104,8 @@ public sealed class MainActivity : Activity, IHost
         base.OnPause();
         running = false;
         core.Host.Save();
+        try { scanner?.StopScan(scanBack); } catch (Java.Lang.Exception) { }
+        scanner = null;
         try { UnregisterReceiver(wifiReceiver); } catch (Java.Lang.Exception) { }
     }
 
